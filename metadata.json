@@ -1,0 +1,6 @@
+{
+  "name": "Aahar & Vyayam - Personal Nutrition & Fitness Tracker",
+  "description": "Private, mobile-first personal nutrition and fitness tracking PWA with meal analysis, water, workout logging, and health summaries.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

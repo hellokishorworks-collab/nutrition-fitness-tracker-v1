@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="128" fill="#0f172a"/>
+  <!-- Vibrant emerald and amber accent gradient for health and fitness -->
+  <defs>
+    <linearGradient id="brandGrad" x1="64" y1="64" x2="448" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="warmGrad" x1="120" y1="120" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#ea580c"/>
+    </linearGradient>
+  </defs>
+  <!-- Nutrition & Vitality Icon: Wholesome leaf & active pulse flame -->
+  <circle cx="256" cy="256" r="190" stroke="#1e293b" stroke-width="16" fill="#1e293b" fill-opacity="0.5"/>
+  <path d="M256 110 C340 110 390 180 390 270 C390 350 330 390 256 390 C182 390 122 350 122 270 C122 180 172 110 256 110 Z" fill="url(#brandGrad)" opacity="0.95"/>
+  <path d="M256 170 C280 210 320 250 320 290 C320 330 290 350 256 350 C222 350 192 330 192 290 C192 250 232 210 256 170 Z" fill="#0f172a"/>
+  <path d="M256 210 C268 238 290 266 290 292 C290 316 274 330 256 330 C238 330 222 316 222 292 C222 266 244 238 256 210 Z" fill="url(#warmGrad)"/>
+</svg>

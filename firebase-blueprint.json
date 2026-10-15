@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile with demographic details and preferences",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 256 },
+        "age": { "type": "number" },
+        "ageRange": { "type": "string", "enum": ["under_18", "18_29", "30_45", "46_59", "60_plus"] },
+        "isUnder18": { "type": "boolean" },
+        "units": { "type": "string", "enum": ["metric", "imperial"] },
+        "country": { "type": "string", "maxLength": 64 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "dietaryPreferences": { "type": "array" },
+        "activityLevel": { "type": "string", "enum": ["sedentary", "lightly_active", "moderately_active", "very_active"] },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["userId", "displayName", "email", "units", "timezone"]
+    },
+    "UserTargets": {
+      "title": "UserTargets",
+      "description": "Daily nutrition and movement targets",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "dailyCalories": { "type": "number" },
+        "proteinGrams": { "type": "number" },
+        "carbsGrams": { "type": "number" },
+        "fatGrams": { "type": "number" },
+        "fiberGrams": { "type": "number" },
+        "waterMl": { "type": "number" },
+        "dailySteps": { "type": "number" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["userId", "dailyCalories", "proteinGrams", "carbsGrams", "fatGrams", "fiberGrams", "waterMl"]
+    },
+    "FoodLog": {
+      "title": "FoodLog",
+      "description": "Logged meal with individual food components and nutritional estimates",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 10 },
+        "mealType": { "type": "string", "enum": ["breakfast", "lunch", "dinner", "snack"] },
+        "title": { "type": "string", "maxLength": 128 },
+        "foodItems": { "type": "array" },
+        "totalCalories": { "type": "number" },
+        "totalProtein": { "type": "number" },
+        "totalCarbs": { "type": "number" },
+        "totalFat": { "type": "number" },
+        "totalFiber": { "type": "number" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "date", "mealType", "title", "foodItems", "totalCalories"]
+    },
+    "WaterLog": {
+      "title": "WaterLog",
+      "description": "Hydration entry with timestamp and amount",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 10 },
+        "amountMl": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 10 },
+        "time": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "date", "amountMl", "unit", "time"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Workout session or step record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 10 },
+        "title": { "type": "string", "maxLength": 128 },
+        "workoutType": { "type": "string", "maxLength": 32 },
+        "durationMinutes": { "type": "number" },
+        "exercises": { "type": "array" },
+        "stepsReported": { "type": "number" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "date", "title", "workoutType", "durationMinutes"]
+    },
+    "SavedMeal": {
+      "title": "SavedMeal",
+      "description": "Reusable meal template",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 128 },
+        "mealType": { "type": "string", "enum": ["breakfast", "lunch", "dinner", "snack"] },
+        "foodItems": { "type": "array" },
+        "totalCalories": { "type": "number" },
+        "frequencyUsed": { "type": "number" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "title", "mealType", "foodItems", "totalCalories"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/info": {
+      "schema": "UserProfile",
+      "description": "User personal profile and preferences"
+    },
+    "/users/{userId}/targets/current": {
+      "schema": "UserTargets",
+      "description": "User configured nutrition and activity targets"
+    },
+    "/users/{userId}/food_logs/{logId}": {
+      "schema": "FoodLog",
+      "description": "Daily food log entries"
+    },
+    "/users/{userId}/water_logs/{waterId}": {
+      "schema": "WaterLog",
+      "description": "Hydration logs for the user"
+    },
+    "/users/{userId}/activity_logs/{activityId}": {
+      "schema": "ActivityLog",
+      "description": "User workout sessions and reported steps"
+    },
+    "/users/{userId}/saved_meals/{savedMealId}": {
+      "schema": "SavedMeal",
+      "description": "Frequently used meal templates"
+    }
+  }
+}

@@ -1,0 +1,108 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny all access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // User Subcollections - Scoped Strictly to Document Owner
+    match /users/{userId} {
+      allow read, write: if false;
+
+      // Profile Document
+      match /profile/{docId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) 
+          && request.resource.data.userId == userId
+          && (!('email' in request.resource.data) || request.resource.data.email is string)
+          && (!('displayName' in request.resource.data) || request.resource.data.displayName is string);
+        allow delete: if isOwner(userId);
+      }
+
+      // User Targets Document
+      match /targets/{docId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) 
+          && request.resource.data.userId == userId
+          && request.resource.data.dailyCalories is number;
+        allow delete: if isOwner(userId);
+      }
+
+      // Food Logs Collection
+      match /food_logs/{logId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) 
+          && isValidId(logId)
+          && request.resource.data.userId == userId
+          && request.resource.data.totalCalories is number;
+        allow update: if isOwner(userId) 
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.totalCalories is number;
+        allow delete: if isOwner(userId);
+      }
+
+      // Water Logs Collection
+      match /water_logs/{waterId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) 
+          && isValidId(waterId)
+          && request.resource.data.userId == userId
+          && request.resource.data.amountMl is number;
+        allow update: if isOwner(userId) 
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.amountMl is number;
+        allow delete: if isOwner(userId);
+      }
+
+      // Activity & Workout Logs Collection
+      match /activity_logs/{activityId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) 
+          && isValidId(activityId)
+          && request.resource.data.userId == userId
+          && request.resource.data.durationMinutes is number;
+        allow update: if isOwner(userId) 
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.durationMinutes is number;
+        allow delete: if isOwner(userId);
+      }
+
+      // Saved Meal Templates Collection
+      match /saved_meals/{savedMealId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) 
+          && isValidId(savedMealId)
+          && request.resource.data.userId == userId
+          && request.resource.data.totalCalories is number;
+        allow update: if isOwner(userId) 
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.totalCalories is number;
+        allow delete: if isOwner(userId);
+      }
+
+      // Daily Summaries
+      match /daily_summaries/{summaryId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.userId == userId;
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}
