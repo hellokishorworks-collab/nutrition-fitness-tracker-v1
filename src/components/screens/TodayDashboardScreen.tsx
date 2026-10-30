@@ -22,6 +22,7 @@ import {
   Image as ImageIcon,
   X,
   AlertTriangle,
+  Mic,
 } from 'lucide-react';
 import { DateNavigator } from '../common/DateNavigator';
 
@@ -32,7 +33,7 @@ interface TodayDashboardScreenProps {
   waterLogs: WaterLog[];
   workouts: WorkoutEntry[];
   targets: UserTargets;
-  onOpenAddFood: (mealType?: MealType, defaultTab?: 'photo' | 'search' | 'text' | 'label') => void;
+  onOpenAddFood: (mealType?: MealType, defaultTab?: 'photo' | 'search' | 'text' | 'label' | 'voice') => void;
   onOpenPhotoReview: (photoSrc: string, mealType?: MealType) => void;
   onOpenScanFood?: () => void;
   onOpenWaterTracker: () => void;
@@ -345,22 +346,31 @@ export const TodayDashboardScreen: React.FC<TodayDashboardScreenProps> = ({
           <ChevronRight className="w-5 h-5 text-white/70 group-hover:translate-x-0.5 transition" />
         </button>
 
-        {/* Secondary Quick Log Actions */}
-        <div className="grid grid-cols-2 gap-2.5">
+        {/* Secondary Quick Log Actions: Voice Entry, Search, Text */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            onClick={() => onOpenAddFood(undefined, 'voice')}
+            className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-2.5 px-2 rounded-xl bg-[#E4F6EF] border border-[#0B8062]/25 hover:border-[#0B8062] text-[#0B8062] font-semibold transition cursor-pointer min-h-[44px] shadow-2xs group"
+            aria-label="Voice Food Entry"
+          >
+            <Mic className="w-4 h-4 text-[#0B8062] group-hover:scale-110 transition-transform" />
+            <span className="text-[11px] sm:text-xs">Voice</span>
+          </button>
+
           <button
             onClick={() => onOpenAddFood(undefined, 'search')}
-            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-white border border-[#EAEAE7] hover:border-[#0B8062]/50 text-[#171717] text-xs font-semibold transition cursor-pointer min-h-[44px]"
+            className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-2.5 px-2 rounded-xl bg-white border border-[#EAEAE7] hover:border-[#0B8062]/50 text-[#171717] font-semibold transition cursor-pointer min-h-[44px]"
           >
             <Search className="w-4 h-4 text-[#6B6B6B]" />
-            <span>Search Foods</span>
+            <span className="text-[11px] sm:text-xs">Search</span>
           </button>
 
           <button
             onClick={() => onOpenAddFood(undefined, 'text')}
-            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-white border border-[#EAEAE7] hover:border-[#0B8062]/50 text-[#171717] text-xs font-semibold transition cursor-pointer min-h-[44px]"
+            className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-2.5 px-2 rounded-xl bg-white border border-[#EAEAE7] hover:border-[#0B8062]/50 text-[#171717] font-semibold transition cursor-pointer min-h-[44px]"
           >
-            <Sparkles className="w-4 h-4 text-[#0B8062]" />
-            <span>Log with Text</span>
+            <Sparkles className="w-4 h-4 text-[#6B6B6B]" />
+            <span className="text-[11px] sm:text-xs">Text</span>
           </button>
         </div>
       </div>

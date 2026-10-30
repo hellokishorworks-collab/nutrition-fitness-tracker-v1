@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Sun,
   Maximize2,
+  Mic,
 } from 'lucide-react';
 import { MealType } from '../../types';
 import { optimizeFoodImage } from '../../utils/imageOptimizer';
@@ -20,6 +21,7 @@ interface ScanFoodModalProps {
   onClose: () => void;
   onPhotoSelected: (photoSrc: string, mealType: MealType) => void;
   defaultMealType?: MealType;
+  onSwitchToVoice?: () => void;
 }
 
 export const ScanFoodModal: React.FC<ScanFoodModalProps> = ({
@@ -27,6 +29,7 @@ export const ScanFoodModal: React.FC<ScanFoodModalProps> = ({
   onClose,
   onPhotoSelected,
   defaultMealType = 'lunch',
+  onSwitchToVoice,
 }) => {
   const [mealType, setMealType] = useState<MealType>(defaultMealType);
   const [showGuide, setShowGuide] = useState(false);
@@ -232,6 +235,22 @@ export const ScanFoodModal: React.FC<ScanFoodModalProps> = ({
             <span className="text-[10px] text-white/60">Sample</span>
           </button>
         </div>
+
+        {/* Voice Alternative Action */}
+        {onSwitchToVoice && (
+          <div className="px-4 pb-3 pt-1 text-center bg-black/60 border-t border-white/5">
+            <button
+              onClick={() => {
+                onClose();
+                onSwitchToVoice();
+              }}
+              className="inline-flex items-center gap-1.5 text-xs text-white/70 hover:text-white transition cursor-pointer"
+            >
+              <Mic className="w-3.5 h-3.5 text-[#0B8062]" />
+              <span>Or speak your meal: <strong className="text-white underline font-medium">Voice Entry</strong></span>
+            </button>
+          </div>
+        )}
 
         {/* Hidden Native File Inputs */}
         <input

@@ -82,7 +82,7 @@ export default function App() {
   const [waterActivitySubTab, setWaterActivitySubTab] = useState<'water' | 'workout'>('water');
   const [photoReviewSrc, setPhotoReviewSrc] = useState<string>('/src/assets/images/dal_bhat_thali_1791957181433.jpg');
   const [addFoodMealType, setAddFoodMealType] = useState<MealType | undefined>(undefined);
-  const [addFoodDefaultTab, setAddFoodDefaultTab] = useState<'photo' | 'search' | 'text' | 'label'>('search');
+  const [addFoodDefaultTab, setAddFoodDefaultTab] = useState<'photo' | 'search' | 'text' | 'label' | 'voice'>('search');
   const [isScanModalOpen, setIsScanModalOpen] = useState<boolean>(false);
 
   // Authentication & Firebase State
@@ -994,6 +994,10 @@ export default function App() {
           setPhotoReviewSrc(photoSrc);
           setReviewReturnTab('today');
           setCurrentTab('photo_review');
+        }}
+        onSwitchToVoice={() => {
+          setAddFoodDefaultTab('voice');
+          setCurrentTab('add_food');
         }}
       />
 

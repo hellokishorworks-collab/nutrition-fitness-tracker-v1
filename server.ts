@@ -180,9 +180,9 @@ async function startServer() {
     };
   }
 
-  // Body parser with 6MB limit (accommodates standard compressed photos with headroom)
-  app.use(express.json({ limit: '6mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '6mb' }));
+  // Body parser with 30MB limit (accommodates high-res photos and audio clips)
+  app.use(express.json({ limit: '30mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '30mb' }));
 
   // Health check endpoint
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -222,6 +222,87 @@ async function startServer() {
         freeFallbackAvailable: 'Manual text/search logging incurs zero AI quota',
       },
     });
+  });
+
+  // Voice Audio Transcription API Endpoint (Gemini Audio Fallback)
+  app.post('/api/transcribe-voice', async (req: Request, res: Response) => {
+    try {
+      const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '127.0.0.1';
+      const rateCheck = checkRateLimit(clientIp);
+      res.setHeader('X-RateLimit-Limit', String(MAX_REQUESTS_PER_WINDOW));
+      res.setHeader('X-RateLimit-Remaining', String(rateCheck.remaining));
+
+      if (!rateCheck.allowed) {
+        res.status(429).json({
+          error: `Rate limit reached. Please retry in ${Math.ceil(rateCheck.resetMs / 60000)} minutes.`,
+        });
+        return;
+      }
+
+      const { audio, mimeType } = req.body;
+      if (!audio || typeof audio !== 'string') {
+        res.status(400).json({ error: 'Audio data is required for transcription.' });
+        return;
+      }
+
+      let rawBase64 = audio;
+      let detectedMime = mimeType || 'audio/webm';
+      if (audio.startsWith('data:')) {
+        const matches = audio.match(/^data:([^;]+);base64,(.+)$/);
+        if (matches) {
+          detectedMime = matches[1];
+          rawBase64 = matches[2];
+        }
+      }
+
+      // Sanitize mime type: e.g. "audio/webm;codecs=opus" -> "audio/webm"
+      detectedMime = detectedMime.split(';')[0].trim().toLowerCase();
+      if (!detectedMime || detectedMime === 'application/octet-stream') {
+        detectedMime = 'audio/webm';
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(503).json({ error: 'Gemini API key is not configured.' });
+        return;
+      }
+
+      // Valid audio transcription models per gemini-api guidelines
+      const modelsToTry = ['gemini-3.5-transcribe', 'gemini-3.8-flash'];
+      let transcriptText = '';
+
+      for (const modelName of modelsToTry) {
+        try {
+          const response = await ai.models.generateContent({
+            model: modelName,
+            contents: [
+              {
+                inlineData: {
+                  mimeType: detectedMime,
+                  data: rawBase64,
+                },
+              },
+              {
+                text: 'Transcribe this spoken food log audio into clear, natural plain text. The user is speaking what they ate or drank (which may include Nepali or South Asian food terms such as Dal Bhat, Tarkari, Roti, Momo, Chiya, Chowmein, Chiura, Bhatmas, etc.). Output only the clean transcribed spoken words without commentary, quotes, or markdown formatting.',
+              },
+            ],
+          });
+          transcriptText = response.text?.trim() || '';
+          if (transcriptText) break;
+        } catch (err: any) {
+          console.warn(`Voice transcription error with ${modelName}:`, err.message || err);
+        }
+      }
+
+      if (!transcriptText) {
+        res.status(500).json({ error: 'Could not transcribe speech. Please try speaking again or use text entry.' });
+        return;
+      }
+
+      res.json({ success: true, text: transcriptText });
+    } catch (err: any) {
+      console.error('Audio transcription endpoint error:', err);
+      res.status(500).json({ error: 'Internal server error processing audio transcription.' });
+    }
   });
 
   // Food Photo Analysis API Endpoint
@@ -289,10 +370,10 @@ async function startServer() {
         return;
       }
 
-      // 4. Validate payload size (limit: 5.5MB base64 string ~ 4MB binary)
-      if (rawBase64.length > 5.5 * 1024 * 1024) {
+      // 4. Validate payload size (limit: 25MB base64 string ~ 18MB binary)
+      if (rawBase64.length > 25 * 1024 * 1024) {
         res.status(413).json({
-          error: 'Image file is too large (exceeds 4MB limit). Please select a compressed photo.',
+          error: 'Image file is too large (exceeds 18MB limit). Please select a compressed photo.',
         });
         return;
       }

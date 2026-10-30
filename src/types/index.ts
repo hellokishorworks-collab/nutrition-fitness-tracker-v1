@@ -10,7 +10,8 @@ export type NutritionSource =
   | 'verified_db' 
   | 'standard_estimate' 
   | 'ai_photo' 
-  | 'ai_text';
+  | 'ai_text'
+  | 'voice_entry';
 
 export type ConfidenceLevel = 'high' | 'medium' | 'estimated';
 
