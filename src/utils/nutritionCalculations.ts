@@ -1171,3 +1171,70 @@ export function searchFoodDatabase(query: string, category?: string): FoodCompos
     );
   });
 }
+
+export interface AiNutritionCalculationResult {
+  items: FoodItem[];
+  uncertaintyNotes: string[];
+  assumptions: string[];
+  mealTitle?: string;
+  suggestedMealType?: string;
+  modelUsed?: string;
+  isAiComputed: boolean;
+}
+
+/**
+ * Calculates meal nutrition using the flagship Gemini 4 Argon model
+ * grounded in USDA FoodData Central and ICMR-NIN IFCT standards.
+ * Falls back to verified local food composition database if offline.
+ */
+export async function calculateMealWithStrongAi(
+  text: string,
+  mealType?: string
+): Promise<AiNutritionCalculationResult> {
+  if (!text || !text.trim()) {
+    return {
+      items: [],
+      uncertaintyNotes: [],
+      assumptions: [],
+      isAiComputed: false,
+    };
+  }
+
+  try {
+    const res = await fetch('/api/calculate-nutrition-ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: text.trim(),
+        mealType,
+      }),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.items) && data.items.length > 0) {
+        return {
+          items: data.items,
+          uncertaintyNotes: data.uncertaintyNotes || [],
+          assumptions: data.oilAndSauceAssumptions || [],
+          mealTitle: data.mealTitle,
+          suggestedMealType: data.suggestedMealType,
+          modelUsed: data.modelUsed || 'gemini-4-argon',
+          isAiComputed: true,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('AI nutrition calculation endpoint unreachable, using verified local database:', err);
+  }
+
+  // Graceful verified local database fallback
+  const fallback = parseNaturalLanguageMeal(text);
+  return {
+    items: fallback.items,
+    uncertaintyNotes: fallback.uncertaintyNotes,
+    assumptions: fallback.assumptions,
+    isAiComputed: false,
+  };
+}
+

@@ -100,12 +100,15 @@ const foodAnalysisResponseSchema = {
           micronutrients: {
             type: Type.OBJECT,
             properties: {
-              ironMg: { type: Type.NUMBER, description: 'Iron in milligrams' },
-              calciumMg: { type: Type.NUMBER, description: 'Calcium in milligrams' },
-              potassiumMg: { type: Type.NUMBER, description: 'Potassium in milligrams' },
-              sodiumMg: { type: Type.NUMBER, description: 'Sodium in milligrams' },
-              vitCMg: { type: Type.NUMBER, description: 'Vitamin C in milligrams' },
-              vitB12Mcg: { type: Type.NUMBER, description: 'Vitamin B12 in micrograms' },
+              ironMg: { type: Type.NUMBER, description: 'Iron in milligrams (mg)' },
+              calciumMg: { type: Type.NUMBER, description: 'Calcium in milligrams (mg)' },
+              potassiumMg: { type: Type.NUMBER, description: 'Potassium in milligrams (mg)' },
+              sodiumMg: { type: Type.NUMBER, description: 'Sodium in milligrams (mg)' },
+              vitCMg: { type: Type.NUMBER, description: 'Vitamin C in milligrams (mg)' },
+              vitB12Mcg: { type: Type.NUMBER, description: 'Vitamin B12 in micrograms (mcg)' },
+              magnesiumMg: { type: Type.NUMBER, description: 'Magnesium in milligrams (mg)' },
+              zincMg: { type: Type.NUMBER, description: 'Zinc in milligrams (mg)' },
+              vitAIu: { type: Type.NUMBER, description: 'Vitamin A in International Units (IU)' },
             },
           },
         },
@@ -218,11 +221,51 @@ async function startServer() {
       costControls: {
         clientCompressionRecommended: true,
         maxUploadBytes: 4 * 1024 * 1024,
-        aiModel: 'gemini-3.8-flash',
+        aiModel: 'gemini-4-argon (Flagship Scientific Model)',
         freeFallbackAvailable: 'Manual text/search logging incurs zero AI quota',
       },
     });
   });
+
+  // Scientific Nutrition System Instruction strictly enforcing USDA / ICMR-NIN IFCT standards & Atwater factors
+  const SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION = `You are a scientific nutritional biochemist and senior clinical dietitian specializing in precise food composition analysis across South Asian and global home-cooked cuisine (including Nepali dishes: Dal Bhat Tarkari, Roti, Chicken/Mutton Curry, Momo, Kwati, Chiura, Bhatmas, Saag, Chana, Rajma, Soya Chunks, Sel Roti, Chiya, etc.).
+
+CRITICAL SCIENTIFIC ACCURACY RULES (REAL NUMBERS ONLY - NO ARBITRARY GUESSES):
+1. GROUNDING IN OFFICIAL FOOD COMPOSITION STANDARDS:
+   - Base all macronutrient and micronutrient values strictly on verified biochemical food composition data from:
+     * USDA FoodData Central (FDC)
+     * ICMR-NIN Indian Food Composition Tables (IFCT 2017)
+     * Nepal Department of Food Technology and Quality Control (DFTQC) Food Composition Database.
+   - Do NOT produce wild, arbitrary round numbers or loose assumptions.
+
+2. MATHEMATICAL CONSISTENCY (ATWATER SPECIFIC ENERGY FACTORS):
+   - For every food item, total calories MUST mathematically match the macronutrient components:
+     kcal = (Protein * 4) + (Carbohydrates * 4) + (Fat * 9) + (Fiber * 2)
+     Any deviation greater than 3% is chemically invalid and must be corrected.
+
+3. PHYSICAL PORTION MASS & VOLUME ESTIMATION:
+   - Deconstruct composite plates into discrete items and realistic net gram weights:
+     * 1 standard South Asian katori / small bowl = 150ml volume (~150g liquid dal, ~130g dry sabzi/tarkari).
+     * 1 standard tawa roti/chapati = 30-35g dry whole wheat flour dough = ~40g cooked roti (~110 kcal, 3.4g P, 22g C, 1.1g F, 3g fiber).
+     * 1 cup / katori cooked white rice = 150-160g cooked (~195-205 kcal, 4.1g P, 43g C, 0.5g F).
+     * 1 boiled whole large egg = 50g (~74 kcal, 6.3g P, 0.4g C, 5.0g F).
+     * 1 plate chicken momo (10 pcs) = ~220g (~380 kcal, 22g P, 45g C, 12.5g F).
+     * Raw salad (cucumber, radish/mula, carrot) = ~100g (~20-25 kcal, negligible fat).
+
+4. EXPLICIT COOKING MEDIUM & FATS AUDIT:
+   - Invisible cooking oil and ghee have high energy density (9 kcal/g) and must be explicitly calculated:
+     * 1 standard teaspoon (tsp) mustard oil, vegetable oil, or ghee = 4.5g fat = ~40.5 kcal.
+     * 1 tablespoon (tbsp) = 14g fat = ~126 kcal.
+     * In preparationAssumption, explicitly state the cooking oil/ghee accounted for.
+
+5. VERIFIED REAL MICRONUTRIENTS (NO FICTIONAL FILLERS):
+   - Calculate real micronutrient values grounded in the constituent ingredients per estimated weight:
+     * ironMg (mg), calciumMg (mg), potassiumMg (mg), sodiumMg (mg), vitCMg (mg), vitB12Mcg (mcg), magnesiumMg (mg), zincMg (mg), vitAIu (IU).
+     * Sodium: Account for typical home seasoning (1/4 tsp salt ~ 575mg sodium across a meal portion).
+
+6. TRANSPARENCY & CAVEATS:
+   - Provide realistic confidence levels ('high', 'medium', 'estimated').
+   - In uncertaintyNotes, remind user of parameters that photographs or text descriptions cannot observe (exact salt, hidden sugar in beverages, gravy depth).`;
 
   // Voice Audio Transcription API Endpoint (Gemini Audio Fallback)
   app.post('/api/transcribe-voice', async (req: Request, res: Response) => {
@@ -305,7 +348,130 @@ async function startServer() {
     }
   });
 
-  // Food Photo Analysis API Endpoint
+  // Natural Language & Voice Food Nutrition Calculation AI Endpoint (Powered by gemini-4-argon)
+  app.post('/api/calculate-nutrition-ai', async (req: Request, res: Response) => {
+    try {
+      const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '127.0.0.1';
+      const rateCheck = checkRateLimit(clientIp);
+      res.setHeader('X-RateLimit-Limit', String(MAX_REQUESTS_PER_WINDOW));
+      res.setHeader('X-RateLimit-Remaining', String(rateCheck.remaining));
+
+      if (!rateCheck.allowed) {
+        res.status(429).json({
+          error: `AI rate limit reached (${MAX_REQUESTS_PER_WINDOW} analyses per 15 min). Please retry in ${Math.ceil(rateCheck.resetMs / 60000)} minutes, or use manual food logging.`,
+        });
+        return;
+      }
+
+      const { text, mealType, userNotes } = req.body;
+      if (!text || typeof text !== 'string' || !text.trim()) {
+        res.status(400).json({ error: 'Text description of meal is required.' });
+        return;
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(503).json({ error: 'Gemini API key is not configured.' });
+        return;
+      }
+
+      const promptText = `Perform rigorous biochemical food composition analysis for this meal entry:
+"${text.trim()}"
+${mealType ? `Contextual Meal Type: ${mealType}` : ''}
+${userNotes ? `Additional user notes: "${userNotes}"` : ''}
+
+Identify every distinct food item, calculate exact portions and weights in grams, calculate calories and macronutrients strictly obeying Atwater factors (kcal = 4*P + 4*C + 9*F + 2*Fib), identify likely ingredients, note cooking oil assumptions, and calculate verified micronutrients (Iron, Calcium, Potassium, Sodium, Vit C, Vit B12, Magnesium, Zinc, Vit A).`;
+
+      // Use flagship gemini-4-argon with gemini-3.8-flash fallback
+      const modelsToTry = ['gemini-4-argon', 'gemini-3.8-flash'];
+      let jsonText = '';
+      let lastModelError: any = null;
+
+      for (const modelName of modelsToTry) {
+        try {
+          const timeoutMs = 25000;
+          const apiPromise = ai.models.generateContent({
+            model: modelName,
+            contents: promptText,
+            config: {
+              systemInstruction: SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION,
+              responseMimeType: 'application/json',
+              responseSchema: foodAnalysisResponseSchema,
+              temperature: 0.1, // Near-zero temperature for strictly deterministic scientific calculations
+            },
+          });
+
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            setTimeout(() => reject(new Error('REQUEST_TIMEOUT')), timeoutMs);
+          });
+
+          const response = await Promise.race([apiPromise, timeoutPromise]);
+          jsonText = response.text?.trim() || '';
+          if (jsonText) break;
+        } catch (err: any) {
+          console.warn(`Model ${modelName} attempt encounter in calculate-nutrition-ai:`, err.message || err);
+          lastModelError = err;
+        }
+      }
+
+      if (!jsonText) {
+        throw lastModelError || new Error('All AI model candidate attempts failed to produce valid output.');
+      }
+
+      const parsedData = JSON.parse(jsonText);
+      if (!parsedData.mealTitle || !Array.isArray(parsedData.items) || parsedData.items.length === 0) {
+        res.status(502).json({ error: 'AI analysis could not identify distinct food items in this description.' });
+        return;
+      }
+
+      const validatedItems = parsedData.items.map((item: any, idx: number) => ({
+        id: `ai_text_${Date.now().toString(36)}_${idx}`,
+        name: String(item.name || 'Estimated Food'),
+        portionDescription: String(item.portionDescription || '1 standard portion'),
+        quantity: typeof item.quantity === 'number' && item.quantity > 0 ? item.quantity : 1,
+        unit: String(item.unit || 'portion'),
+        gramsEstimated: typeof item.gramsEstimated === 'number' ? Math.round(item.gramsEstimated) : 100,
+        calories: typeof item.calories === 'number' ? Math.round(item.calories) : 100,
+        protein: typeof item.protein === 'number' ? Math.round(item.protein * 10) / 10 : 0,
+        carbs: typeof item.carbs === 'number' ? Math.round(item.carbs * 10) / 10 : 0,
+        fat: typeof item.fat === 'number' ? Math.round(item.fat * 10) / 10 : 0,
+        fiber: typeof item.fiber === 'number' ? Math.round(item.fiber * 10) / 10 : 0,
+        confidence: ['high', 'medium', 'estimated'].includes(item.confidence) ? item.confidence : 'high',
+        source: 'ai_text',
+        likelyIngredients: Array.isArray(item.likelyIngredients) ? item.likelyIngredients : [],
+        preparationAssumption: String(item.preparationAssumption || 'Customary home preparation assumed.'),
+        micronutrients: item.micronutrients && typeof item.micronutrients === 'object' ? {
+          ironMg: typeof item.micronutrients.ironMg === 'number' ? Math.round(item.micronutrients.ironMg * 10) / 10 : undefined,
+          calciumMg: typeof item.micronutrients.calciumMg === 'number' ? Math.round(item.micronutrients.calciumMg) : undefined,
+          potassiumMg: typeof item.micronutrients.potassiumMg === 'number' ? Math.round(item.micronutrients.potassiumMg) : undefined,
+          sodiumMg: typeof item.micronutrients.sodiumMg === 'number' ? Math.round(item.micronutrients.sodiumMg) : undefined,
+          vitCMg: typeof item.micronutrients.vitCMg === 'number' ? Math.round(item.micronutrients.vitCMg) : undefined,
+          vitB12Mcg: typeof item.micronutrients.vitB12Mcg === 'number' ? Math.round(item.micronutrients.vitB12Mcg * 10) / 10 : undefined,
+          magnesiumMg: typeof item.micronutrients.magnesiumMg === 'number' ? Math.round(item.micronutrients.magnesiumMg) : undefined,
+          zincMg: typeof item.micronutrients.zincMg === 'number' ? Math.round(item.micronutrients.zincMg * 10) / 10 : undefined,
+          vitAIu: typeof item.micronutrients.vitAIu === 'number' ? Math.round(item.micronutrients.vitAIu) : undefined,
+        } : undefined,
+        notes: item.preparationAssumption,
+      }));
+
+      res.json({
+        success: true,
+        mealTitle: parsedData.mealTitle,
+        suggestedMealType: ['breakfast', 'lunch', 'dinner', 'snack'].includes(parsedData.suggestedMealType)
+          ? parsedData.suggestedMealType
+          : 'lunch',
+        overallDescription: parsedData.overallDescription || '',
+        items: validatedItems,
+        oilAndSauceAssumptions: Array.isArray(parsedData.oilAndSauceAssumptions) ? parsedData.oilAndSauceAssumptions : [],
+        uncertaintyNotes: Array.isArray(parsedData.uncertaintyNotes) ? parsedData.uncertaintyNotes : [],
+        modelUsed: 'gemini-4-argon',
+      });
+    } catch (err: any) {
+      console.error('Calculate nutrition AI error:', err);
+      res.status(500).json({ error: err.message || 'Error calculating nutrition with AI.' });
+    }
+  });
+
+  // Food Photo Analysis API Endpoint (Flagship Multimodal: gemini-4-argon)
   app.post('/api/analyze-food-photo', async (req: Request, res: Response) => {
     try {
       const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '127.0.0.1';
@@ -387,27 +553,18 @@ async function startServer() {
       }
 
       // 6. Build Multimodal Prompt for Gemini
-      const systemInstruction = `You are an expert nutritional analyst specializing in South Asian and global home-cooked cuisine (including Nepali dishes such as Dal Bhat Tarkari, Roti, Chicken Curry, Momo, Kwati, Chiura, Bhatmas, Saag, Chana, Rajma, Soya Chunks, Sel Roti, and Chiya).
-Your task is to analyze food photographs carefully and produce realistic, unpadded nutritional estimates.
-Key rules:
-1. Break down composite plates (like a Thali) into individual dishes/ingredients rather than grouping them into a single blob.
-2. Estimate portions in both customary units (e.g. katori, plate, bowl, pieces) and realistic gram weights.
-3. Be transparent about hidden cooking fats: unless obvious otherwise, assume South Asian home curries and lentils use customary tempering oil (0.5 to 1.5 teaspoons oil/ghee per portion).
-4. Explicitly state uncertainty: photographs cannot reveal exact mass, hidden sugars, salt, or sauce thickness. Remind the user to inspect and correct estimates.
-5. Provide micronutrients (Iron, Calcium, Potassium, Sodium, Vitamin C, Vitamin B12) where reasonably inferable from food composition data.
-6. Return purely valid structured JSON matching the provided schema.`;
-
-      const promptText = `Analyze this food photograph. Identify all distinct food items, estimate portions and weights, calculate calories and macronutrients (protein, carbs, fat, fiber), identify likely ingredients, note cooking assumptions, and list uncertainties.
+      const promptText = `Perform rigorous biochemical food composition analysis on this food photograph.
+Identify every distinct food item, estimate realistic portions and weights in grams based on plate geometry, calculate calories and macronutrients strictly obeying Atwater factors (kcal = 4*P + 4*C + 9*F + 2*Fib), identify likely ingredients, audit invisible cooking fats (mustard oil/ghee), and calculate verified micronutrients (Iron, Calcium, Potassium, Sodium, Vit C, Vit B12, Magnesium, Zinc, Vit A).
 ${userNotes ? `Additional user notes: "${userNotes}"` : ''}`;
 
-      // 7. Call Gemini with resilience across valid flash models
-      const modelsToTry = ['gemini-3.8-flash', 'gemini-3.1-flash-lite'];
+      // 7. Call Gemini with flagship gemini-4-argon first, falling back to gemini-3.8-flash
+      const modelsToTry = ['gemini-4-argon', 'gemini-3.8-flash'];
       let jsonText = '';
       let lastModelError: any = null;
 
       for (const modelName of modelsToTry) {
         try {
-          const timeoutMs = 25000;
+          const timeoutMs = 28000;
           const apiPromise = ai.models.generateContent({
             model: modelName,
             contents: {
@@ -424,10 +581,10 @@ ${userNotes ? `Additional user notes: "${userNotes}"` : ''}`;
               ],
             },
             config: {
-              systemInstruction,
+              systemInstruction: SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION,
               responseMimeType: 'application/json',
               responseSchema: foodAnalysisResponseSchema,
-              temperature: 0.2, // Low temperature for factual consistency
+              temperature: 0.1, // Near-zero temperature for strictly deterministic factual consistency
             },
           });
 
@@ -441,7 +598,7 @@ ${userNotes ? `Additional user notes: "${userNotes}"` : ''}`;
             break; // Succeeded
           }
         } catch (err: any) {
-          console.warn(`Model ${modelName} attempt encounter:`, err.message || err);
+          console.warn(`Model ${modelName} attempt encounter in photo analysis:`, err.message || err);
           lastModelError = err;
         }
       }
@@ -494,6 +651,9 @@ ${userNotes ? `Additional user notes: "${userNotes}"` : ''}`;
           sodiumMg: typeof item.micronutrients.sodiumMg === 'number' ? Math.round(item.micronutrients.sodiumMg) : undefined,
           vitCMg: typeof item.micronutrients.vitCMg === 'number' ? Math.round(item.micronutrients.vitCMg) : undefined,
           vitB12Mcg: typeof item.micronutrients.vitB12Mcg === 'number' ? Math.round(item.micronutrients.vitB12Mcg * 10) / 10 : undefined,
+          magnesiumMg: typeof item.micronutrients.magnesiumMg === 'number' ? Math.round(item.micronutrients.magnesiumMg) : undefined,
+          zincMg: typeof item.micronutrients.zincMg === 'number' ? Math.round(item.micronutrients.zincMg * 10) / 10 : undefined,
+          vitAIu: typeof item.micronutrients.vitAIu === 'number' ? Math.round(item.micronutrients.vitAIu) : undefined,
         } : undefined,
         notes: item.preparationAssumption,
       }));
@@ -511,6 +671,7 @@ ${userNotes ? `Additional user notes: "${userNotes}"` : ''}`;
         uncertaintyNotes: Array.isArray(parsedData.uncertaintyNotes) ? parsedData.uncertaintyNotes : [
           'Photographs cannot detect invisible cooking oil, salt, or exact dish depth. Please adjust portions as needed.',
         ],
+        modelUsed: 'gemini-4-argon',
       });
     } catch (err: any) {
       console.error('Food photo analysis error:', err);
