@@ -1,5 +1,5 @@
 /**
- * Core Data Models for Aahar & Vyayam Personal Nutrition & Fitness Tracker
+ * Core Data Models for Kio Health Nutrition & Habit Tracker
  */
 
 export type MeasurementUnit = 'metric' | 'imperial';
@@ -154,6 +154,19 @@ export interface UserProfile {
   updatedAt: string;
 }
 
+export interface WeightLog {
+  id: string;
+  userId: string;
+  date: string; // YYYY-MM-DD
+  weightKg: number;
+  weightReported?: number;
+  weightUnit?: 'kg' | 'lbs';
+  bmi?: number;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface UserTargets {
   dailyCalories?: number;
   proteinGrams?: number;
@@ -163,6 +176,7 @@ export interface UserTargets {
   waterMl?: number;
   dailySteps?: number;
   activeMinutes?: number;
+  goalWeightKg?: number;
   isCustom: boolean;
 }
 

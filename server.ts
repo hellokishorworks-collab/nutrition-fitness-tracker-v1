@@ -1,4 +1,5 @@
-import express, { Request, Response } from 'express';
+import express from 'express';
+import type { Request, Response } from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
@@ -187,7 +188,7 @@ async function startServer() {
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       status: 'ok',
-      service: 'Aahar & Vyayam Food AI Engine',
+      service: 'Kio Health Food AI Engine',
       hasApiKey: !!process.env.GEMINI_API_KEY,
     });
   });

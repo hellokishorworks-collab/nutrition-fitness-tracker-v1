@@ -177,7 +177,7 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
       totalFat: totals.fat,
       totalFiber: totals.fiber,
       micronutrientsSummary: totals.micronutrients,
-      uncertaintyNotes: uncertaintyNotes.length > 0 ? uncertaintyNotes : undefined,
+      ...(uncertaintyNotes.length > 0 ? { uncertaintyNotes } : {}),
       updatedAt: new Date().toISOString(),
     };
     onUpdateMeal(updated);
@@ -357,17 +357,17 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
                 <div
                   key={entry.id}
                   onClick={() => handleAddFoodToMeal(entry)}
-                  className="p-2.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 cursor-pointer flex items-center justify-between text-xs transition"
+                  className="p-2.5 rounded-xl bg-[#F5F5F3] hover:bg-[#EAEAE7] cursor-pointer flex items-center justify-between text-xs transition"
                 >
                   <div className="min-w-0 pr-2">
-                    <span className="text-white font-medium block truncate">
-                      {entry.name} {entry.nepaliName && <span className="text-slate-400 font-normal">({entry.nepaliName})</span>}
+                    <span className="text-[#171717] font-semibold block truncate">
+                      {entry.name} {entry.nepaliName && <span className="text-[#6B6B6B] font-normal">({entry.nepaliName})</span>}
                     </span>
-                    <span className="text-[11px] text-slate-400 truncate block">
+                    <span className="text-[11px] text-[#6B6B6B] truncate block">
                       {entry.defaultPortion} · {entry.grams}g
                     </span>
                   </div>
-                  <span className="text-emerald-400 font-bold tabular-nums shrink-0">
+                  <span className="text-[#0B8062] font-bold tabular-nums shrink-0">
                     {entry.kcal} kcal
                   </span>
                 </div>
@@ -381,36 +381,36 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
           {items.map((item) => (
             <div
               key={item.id}
-              className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2"
+              className="bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl p-3 space-y-2"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold text-white truncate">{item.name}</span>
-                    <span className="text-[10px] text-slate-400 font-mono">
+                    <span className="text-xs font-bold text-[#171717] truncate">{item.name}</span>
+                    <span className="text-[10px] text-[#6B6B6B] font-mono">
                       ({item.gramsEstimated || 100}g)
                     </span>
-                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 font-mono">
+                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-white border border-[#EAEAE7] text-[#6B6B6B] font-mono">
                       {item.source}
                     </span>
                     {item.confidence && (
                       <span
                         className={`text-[9px] px-1.5 py-0.5 rounded border font-mono ${
                           item.confidence === 'high'
-                            ? 'bg-emerald-950/50 border-emerald-800 text-emerald-400'
+                            ? 'bg-[#E4F6EF] border-[#19B58A]/30 text-[#0B8062]'
                             : item.confidence === 'medium'
-                            ? 'bg-sky-950/50 border-sky-800 text-sky-400'
-                            : 'bg-amber-950/50 border-amber-800 text-amber-400'
+                            ? 'bg-sky-50 border-sky-200 text-sky-700'
+                            : 'bg-amber-50 border-amber-200 text-amber-700'
                         }`}
                       >
                         {item.confidence}
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                  <p className="text-[11px] text-[#6B6B6B] truncate mt-0.5">
                     {item.portionDescription}
                   </p>
-                  <p className="text-[11px] text-slate-300 tabular-nums mt-0.5">
+                  <p className="text-[11px] text-[#171717] tabular-nums mt-0.5">
                     ~{item.calories} kcal · P: {item.protein}g · C: {item.carbs}g · F: {item.fat}g · Fib: {item.fiber}g
                   </p>
                 </div>
@@ -428,10 +428,10 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
                         setEditGramsVal(String(item.gramsEstimated || 100));
                       }
                     }}
-                    className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition ${
+                    className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition cursor-pointer ${
                       editingItemId === item.id
-                        ? 'bg-emerald-600 border-emerald-500 text-white'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                        ? 'bg-[#0B8062] border-[#0B8062] text-white'
+                        : 'bg-white border-[#EAEAE7] text-[#6B6B6B] hover:text-[#171717]'
                     }`}
                     title="Edit measured grams"
                   >
@@ -439,21 +439,21 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
                   </button>
 
                   {/* Quantity step */}
-                  <div className="flex items-center bg-slate-900 border border-slate-800 rounded-lg overflow-hidden">
+                  <div className="flex items-center bg-white border border-[#EAEAE7] rounded-lg overflow-hidden">
                     <button
                       type="button"
                       onClick={() => handleUpdateItemQuantity(item.id, -0.5)}
-                      className="px-2 py-1 text-slate-400 hover:text-white text-xs font-bold"
+                      className="px-2 py-1 text-[#6B6B6B] hover:text-[#171717] text-xs font-bold cursor-pointer"
                     >
                       -
                     </button>
-                    <span className="px-2 py-1 text-xs text-white tabular-nums font-semibold">
+                    <span className="px-2 py-1 text-xs text-[#171717] tabular-nums font-semibold">
                       {item.quantity}x
                     </span>
                     <button
                       type="button"
                       onClick={() => handleUpdateItemQuantity(item.id, 0.5)}
-                      className="px-2 py-1 text-slate-400 hover:text-white text-xs font-bold"
+                      className="px-2 py-1 text-[#6B6B6B] hover:text-[#171717] text-xs font-bold cursor-pointer"
                     >
                       +
                     </button>
@@ -462,7 +462,7 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => handleRemoveItem(item.id)}
-                    className="p-1.5 text-slate-500 hover:text-rose-400 transition"
+                    className="p-1.5 text-[#9CA3AF] hover:text-[#D64545] transition cursor-pointer"
                     aria-label="Remove item"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -472,26 +472,26 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
 
               {/* Measured Weight Direct Input Form */}
               {editingItemId === item.id && (
-                <div className="flex items-center gap-2 pt-2 border-t border-slate-800/60">
-                  <span className="text-[11px] text-slate-400">Measured Weight (g):</span>
+                <div className="flex items-center gap-2 pt-2 border-t border-[#EAEAE7]">
+                  <span className="text-[11px] text-[#6B6B6B]">Measured Weight (g):</span>
                   <input
                     type="number"
                     value={editGramsVal}
                     onChange={(e) => setEditGramsVal(e.target.value)}
-                    className="w-24 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white tabular-nums focus:outline-none focus:border-emerald-500"
+                    className="w-24 bg-white border border-[#EAEAE7] rounded px-2 py-1 text-xs text-[#171717] tabular-nums focus:outline-none focus:border-[#0B8062]"
                     placeholder="grams"
                   />
                   <button
                     type="button"
                     onClick={() => handleApplyCustomGrams(item.id)}
-                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded"
+                    className="px-2.5 py-1 bg-[#0B8062] hover:bg-[#096e54] text-white text-xs font-semibold rounded cursor-pointer"
                   >
                     Apply Grams
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditingItemId(null)}
-                    className="px-2 py-1 text-slate-400 hover:text-white text-xs"
+                    className="px-2 py-1 text-[#6B6B6B] hover:text-[#171717] text-xs cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -499,7 +499,7 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
               )}
 
               {item.notes && (
-                <p className="text-[10px] text-slate-500 italic bg-slate-900/40 px-2 py-1 rounded">
+                <p className="text-[10px] text-[#6B6B6B] italic bg-white/60 px-2 py-1 rounded">
                   Note: {item.notes}
                 </p>
               )}

@@ -26,11 +26,14 @@ import {
   subscribeSavedMeals,
   addSavedMealToFirestore,
   deleteSavedMealFromFirestore,
+  subscribeWeightLogs,
+  addWeightLogToFirestore,
   purgeAllUserDataFromFirestore,
 } from './services/firestoreService';
 
 import { TopBar } from './components/common/TopBar';
 import { BottomNav } from './components/common/BottomNav';
+import { ScanFoodModal } from './components/common/ScanFoodModal';
 import { TodayDashboardScreen } from './components/screens/TodayDashboardScreen';
 import { DiaryHistoryScreen } from './components/screens/DiaryHistoryScreen';
 import { AddFoodScreen } from './components/screens/AddFoodScreen';
@@ -52,6 +55,7 @@ import {
   DEMO_WATER_LOGS,
   DEMO_WORKOUT_ENTRIES,
   DEMO_SAVED_MEALS,
+  DEMO_WEIGHT_LOGS,
 } from './data/initialDemoData';
 
 import {
@@ -61,10 +65,12 @@ import {
   WaterLog,
   WorkoutEntry,
   SavedMealTemplate,
+  WeightLog,
   MealType,
 } from './types';
 
 import { getTodayDateString, NEPAL_TIMEZONE } from './utils/nepalTime';
+import { calculateBmi } from './utils/bmiCalculations';
 import { Droplets, Dumbbell, Sparkles, AlertCircle, CloudCheck, CloudOff } from 'lucide-react';
 
 export default function App() {
@@ -76,6 +82,8 @@ export default function App() {
   const [waterActivitySubTab, setWaterActivitySubTab] = useState<'water' | 'workout'>('water');
   const [photoReviewSrc, setPhotoReviewSrc] = useState<string>('/src/assets/images/dal_bhat_thali_1791957181433.jpg');
   const [addFoodMealType, setAddFoodMealType] = useState<MealType | undefined>(undefined);
+  const [addFoodDefaultTab, setAddFoodDefaultTab] = useState<'photo' | 'search' | 'text' | 'label'>('search');
+  const [isScanModalOpen, setIsScanModalOpen] = useState<boolean>(false);
 
   // Authentication & Firebase State
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -92,6 +100,7 @@ export default function App() {
   const [waterLogs, setWaterLogs] = useState<WaterLog[]>([]);
   const [workouts, setWorkouts] = useState<WorkoutEntry[]>([]);
   const [savedMeals, setSavedMeals] = useState<SavedMealTemplate[]>([]);
+  const [weightLogs, setWeightLogs] = useState<WeightLog[]>(DEMO_WEIGHT_LOGS);
 
   // Network Online / Offline Detection
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
@@ -190,6 +199,7 @@ export default function App() {
           setWaterLogs([]);
           setWorkouts([]);
           setSavedMeals([]);
+          setWeightLogs(DEMO_WEIGHT_LOGS);
         }
       }
     });
@@ -235,6 +245,14 @@ export default function App() {
     );
     unsubs.push(unsubSaved);
 
+    // Weight logs listener
+    const unsubWeight = subscribeWeightLogs(
+      currentUser.uid,
+      (liveWeights) => setWeightLogs(liveWeights.length > 0 ? liveWeights : DEMO_WEIGHT_LOGS),
+      (err) => console.error('Weight sync listener error:', err)
+    );
+    unsubs.push(unsubWeight);
+
     return () => {
       unsubs.forEach((unsub) => unsub());
     };
@@ -242,15 +260,24 @@ export default function App() {
 
   // Sign In / Out Handlers
   const handleSignIn = async () => {
+    if (isSigningIn) return;
     setIsSigningIn(true);
     setAuthError(null);
     try {
       await loginWithGoogle();
       showToast('Signed in with Google');
     } catch (err: unknown) {
-      console.error('Sign-in error:', err);
-      const msg = err instanceof Error ? err.message : 'Google sign-in was cancelled or encountered a network error.';
-      setAuthError(msg);
+      const fbErr = err as { code?: string; message?: string };
+      if (fbErr?.code === 'auth/cancelled-popup-request' || fbErr?.code === 'auth/popup-closed-by-user') {
+        console.info('Google sign-in was dismissed or closed by user.');
+        setAuthError(null);
+      } else if (fbErr?.code === 'auth/popup-blocked') {
+        setAuthError('Sign-in popup was blocked by your browser. Please allow popups for this site or explore with Demonstration Mode.');
+      } else {
+        console.error('Sign-in error:', err);
+        const msg = err instanceof Error ? err.message : 'Google sign-in was cancelled or encountered a network error.';
+        setAuthError(msg);
+      }
     } finally {
       setIsSigningIn(false);
     }
@@ -276,7 +303,8 @@ export default function App() {
     setWaterLogs(DEMO_WATER_LOGS);
     setWorkouts(DEMO_WORKOUT_ENTRIES);
     setSavedMeals(DEMO_SAVED_MEALS);
-    showToast('Loaded Phase 1 Demonstration Dataset');
+    setWeightLogs(DEMO_WEIGHT_LOGS);
+    showToast('Loaded demonstration dataset');
   };
 
   // Meal Handlers
@@ -530,6 +558,85 @@ export default function App() {
     }
   };
 
+  // Weight & Profile Metric Handlers
+  const handleQuickLogWeight = async (weightKg: number, dateStr?: string) => {
+    const date = dateStr || getTodayDateString(NEPAL_TIMEZONE);
+    const calculatedBmi = profile?.heightCm ? calculateBmi(weightKg, profile.heightCm) : undefined;
+    const newLog: WeightLog = {
+      id: `wl_${Date.now()}`,
+      userId: currentUser?.uid || 'guest_user',
+      date,
+      weightKg,
+      weightReported: weightKg,
+      weightUnit: profile.units === 'imperial' ? 'lbs' : 'kg',
+      bmi: calculatedBmi || undefined,
+      createdAt: new Date().toISOString(),
+    };
+
+    if (currentUser) {
+      try {
+        await addWeightLogToFirestore(currentUser.uid, newLog);
+      } catch (err) {
+        console.error('Failed to write weight log to Firestore:', err);
+      }
+    }
+
+    setWeightLogs((prev) => {
+      const idx = prev.findIndex((l) => l.date === date);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = newLog;
+        return copy;
+      }
+      return [...prev, newLog].sort((a, b) => a.date.localeCompare(b.date));
+    });
+
+    // Also update profile weight
+    const updatedProfile: UserProfile = {
+      ...profile,
+      weightKg,
+      updatedAt: new Date().toISOString(),
+    };
+    setProfile(updatedProfile);
+    if (currentUser) {
+      try {
+        await saveUserProfile(currentUser.uid, updatedProfile);
+      } catch (err) {
+        console.error('Failed to sync updated profile weight:', err);
+      }
+    }
+
+    showToast(`Weight recorded: ${weightKg} kg (BMI ${calculatedBmi ? calculatedBmi.toFixed(1) : '—'})`);
+  };
+
+  const handleSaveProfileWeightAndHeight = async (weightKg: number, heightCm: number) => {
+    const updatedProfile: UserProfile = {
+      ...profile,
+      weightKg,
+      heightCm,
+      updatedAt: new Date().toISOString(),
+    };
+    setProfile(updatedProfile);
+    if (currentUser) {
+      try {
+        await saveUserProfile(currentUser.uid, updatedProfile);
+      } catch (err) {
+        console.error('Failed to save profile metrics:', err);
+      }
+    }
+    await handleQuickLogWeight(weightKg);
+  };
+
+  const handleUpdateGoalWeight = async (goalWeightKg: number) => {
+    const updatedTargets: UserTargets = {
+      ...targets,
+      goalWeightKg,
+      isCustom: true,
+    };
+    await handleUpdateTargets(updatedTargets);
+    showToast(`Goal weight set to ${goalWeightKg} kg`);
+  };
+
   const handleDeleteAllData = async () => {
     if (currentUser) {
       try {
@@ -543,20 +650,20 @@ export default function App() {
       setWaterLogs([]);
       setWorkouts([]);
       setSavedMeals([]);
+      setWeightLogs([]);
       showToast('All local demonstration records purged.');
     }
     setCurrentTab('today');
   };
 
-  // Initial Auth Loading State
   if (isAuthLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center font-sans">
-        <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-bold text-xl mb-4">
-          आ
+      <div className="min-h-screen bg-[#F5F5F3] text-[#171717] flex flex-col items-center justify-center font-sans">
+        <div className="w-12 h-12 rounded-2xl bg-[#0B8062] flex items-center justify-center text-white font-semibold text-xl mb-4 shadow-xs select-none">
+          K
         </div>
-        <div className="w-6 h-6 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mb-2" />
-        <p className="text-xs text-slate-400">Connecting to secure account session...</p>
+        <div className="w-5 h-5 border-2 border-[#0B8062] border-t-transparent rounded-full animate-spin mb-2" />
+        <p className="text-xs text-[#6B6B6B]">Connecting to secure account session...</p>
       </div>
     );
   }
@@ -583,8 +690,10 @@ export default function App() {
         onSelectTab={(tab) => setCurrentTab(tab)}
         onOpenAddFood={() => {
           setAddFoodMealType(undefined);
+          setAddFoodDefaultTab('search');
           setCurrentTab('add_food');
         }}
+        onOpenScanFood={() => setIsScanModalOpen(true)}
         isAuthenticated={!!currentUser || isDemoMode}
         onToggleAuth={currentUser ? handleSignOut : handleSignIn}
         userName={currentUser?.displayName?.split(' ')[0] || (isDemoMode ? 'Demo User' : 'Guest')}
@@ -636,9 +745,27 @@ export default function App() {
             waterLogs={waterLogs}
             workouts={workouts}
             targets={targets}
-            onOpenAddFood={(mealType) => {
+            onOpenAddFood={(mealType, defaultTab = 'search') => {
               setAddFoodMealType(mealType);
+              setAddFoodDefaultTab(defaultTab);
               setCurrentTab('add_food');
+            }}
+            onOpenPhotoReview={(photoSrc, mealType) => {
+              if (mealType) setAddFoodMealType(mealType);
+              setPhotoReviewSrc(photoSrc);
+              setReviewReturnTab('today');
+              setCurrentTab('photo_review');
+            }}
+            onOpenScanFood={() => setIsScanModalOpen(true)}
+            onQuickAddWater={(amountMl) => {
+              handleAddWater({
+                date: selectedDate,
+                amountMl,
+                reportedAmount: amountMl,
+                reportedUnit: 'ml',
+                time: new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' }),
+                notes: 'Quick logged from Today dashboard',
+              });
             }}
             onOpenWaterTracker={() => {
               setWaterActivitySubTab('water');
@@ -671,6 +798,7 @@ export default function App() {
             }}
             onOpenAddFood={() => {
               setAddFoodMealType(undefined);
+              setAddFoodDefaultTab('search');
               setCurrentTab('add_food');
             }}
             onDeleteMeal={handleDeleteMeal}
@@ -682,6 +810,7 @@ export default function App() {
           <AddFoodScreen
             selectedDate={selectedDate}
             initialMealType={addFoodMealType}
+            initialTab={addFoodDefaultTab}
             onSaveMeal={handleSaveMeal}
             onOpenPhotoReview={(photoSrc) => {
               setPhotoReviewSrc(photoSrc);
@@ -696,6 +825,7 @@ export default function App() {
           <PhotoAnalysisReviewScreen
             photoSrc={photoReviewSrc}
             selectedDate={selectedDate}
+            initialMealType={addFoodMealType}
             onConfirmMeal={(meal) => {
               handleSaveMeal(meal);
               setCurrentTab('today');
@@ -794,6 +924,11 @@ export default function App() {
             waterLogs={waterLogs}
             workouts={workouts}
             targets={targets}
+            profile={profile}
+            weightLogs={weightLogs}
+            onQuickLogWeight={handleQuickLogWeight}
+            onSaveToProfile={handleSaveProfileWeightAndHeight}
+            onUpdateGoalWeight={handleUpdateGoalWeight}
           />
         )}
 
@@ -818,8 +953,12 @@ export default function App() {
             savedMeals={savedMeals}
             onUpdateTargets={handleUpdateTargets}
             onOpenProfileSetup={() => setCurrentTab('profile_setup')}
+            onSaveToProfile={handleSaveProfileWeightAndHeight}
+            onQuickLogWeight={handleQuickLogWeight}
+            onNavigateToSummaries={() => setCurrentTab('reports')}
             onSignOut={handleSignOut}
             onDeleteAllData={handleDeleteAllData}
+            isOnline={isOnline}
           />
         )}
 
@@ -837,7 +976,25 @@ export default function App() {
       <BottomNav
         currentTab={currentTab}
         onSelectTab={(tab) => setCurrentTab(tab)}
-        onOpenAddFood={() => setCurrentTab('add_food')}
+        onOpenAddFood={() => {
+          setAddFoodMealType(undefined);
+          setAddFoodDefaultTab('search');
+          setCurrentTab('add_food');
+        }}
+        onOpenScanFood={() => setIsScanModalOpen(true)}
+      />
+
+      {/* Global Interactive Scan Food Viewfinder Modal */}
+      <ScanFoodModal
+        isOpen={isScanModalOpen}
+        onClose={() => setIsScanModalOpen(false)}
+        defaultMealType={addFoodMealType || 'lunch'}
+        onPhotoSelected={(photoSrc, mealType) => {
+          setAddFoodMealType(mealType);
+          setPhotoReviewSrc(photoSrc);
+          setReviewReturnTab('today');
+          setCurrentTab('photo_review');
+        }}
       />
 
       {/* Floating Toast Notification */}

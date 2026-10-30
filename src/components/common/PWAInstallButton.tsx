@@ -73,8 +73,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 't
   if (isInstalled) {
     if (variant === 'settings') {
       return (
-        <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400 bg-emerald-950/40 border border-emerald-900/60 rounded-xl px-4 py-3">
-          <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#0B8062] bg-[#E4F6EF] border border-[#19B58A]/30 rounded-xl px-4 py-3">
+          <Smartphone className="w-4 h-4 text-[#0B8062] shrink-0" />
           <span>App is installed and running in standalone PWA mode.</span>
         </div>
       );
@@ -87,7 +87,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 't
       {variant === 'settings' ? (
         <button
           onClick={deferredPrompt ? handleInstallClick : () => setShowIOSGuide(true)}
-          className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs active:scale-[0.98] transition shadow-md min-h-[44px] focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
+          className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#0B8062] hover:bg-[#096e54] text-white font-semibold text-xs active:scale-[0.98] transition shadow-xs min-h-[44px] focus-visible:ring-2 focus-visible:ring-[#0B8062] focus-visible:outline-none cursor-pointer"
         >
           <Download className="w-4 h-4" />
           <span>Install Progressive Web App (PWA)</span>
@@ -97,18 +97,18 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 't
           <button
             onClick={handleInstallClick}
             aria-label="Install App to Home Screen"
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-700/60 rounded-xl hover:bg-emerald-900/60 active:scale-95 transition whitespace-nowrap min-h-[44px] focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B8062] bg-[#E4F6EF] border border-[#19B58A]/30 rounded-xl hover:bg-[#d0f0e4] active:scale-95 transition whitespace-nowrap min-h-[40px] focus-visible:ring-2 focus-visible:ring-[#0B8062] focus-visible:outline-none cursor-pointer"
           >
-            <Download className="w-4 h-4 text-emerald-400" />
+            <Download className="w-4 h-4 text-[#0B8062]" />
             <span className="hidden sm:inline">Install App</span>
           </button>
         ) : isIOS ? (
           <button
             onClick={() => setShowIOSGuide(true)}
             aria-label="Install on iPhone / iPad"
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-xl hover:bg-slate-800 transition whitespace-nowrap min-h-[44px] focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#171717] bg-white border border-[#EAEAE7] rounded-xl hover:bg-[#F5F5F3] transition whitespace-nowrap min-h-[40px] focus-visible:ring-2 focus-visible:ring-[#0B8062] focus-visible:outline-none cursor-pointer"
           >
-            <Smartphone className="w-4 h-4 text-slate-400" />
+            <Smartphone className="w-4 h-4 text-[#6B6B6B]" />
             <span className="hidden sm:inline">Install PWA</span>
           </button>
         ) : null
@@ -121,21 +121,21 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 't
           aria-labelledby="ios-install-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
         >
-          <div className="w-full max-w-sm rounded-2xl bg-slate-900 border border-slate-800 p-6 shadow-2xl text-left space-y-4">
-            <h3 id="ios-install-title" className="text-base font-bold text-white">
-              Install Aahar &amp; Vyayam
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#EAEAE7] p-6 shadow-2xl text-left space-y-4">
+            <h3 id="ios-install-title" className="text-base font-semibold text-[#171717]">
+              Install Kio Health
             </h3>
-            <p className="text-xs leading-relaxed text-slate-300">
+            <p className="text-xs leading-relaxed text-[#6B6B6B]">
               For an instant full-screen experience on your iPhone or iPad:
             </p>
-            <ol className="text-xs leading-relaxed text-slate-400 space-y-2 list-decimal list-inside bg-slate-950 p-3.5 rounded-xl border border-slate-800/60">
-              <li>Tap the <strong className="text-white">Share</strong> icon at the bottom of Safari.</li>
-              <li>Scroll down and tap <strong className="text-white">Add to Home Screen</strong>.</li>
-              <li>Tap <strong className="text-white">Add</strong> in the top-right corner.</li>
+            <ol className="text-xs leading-relaxed text-[#171717] space-y-2 list-decimal list-inside bg-[#F5F5F3] p-3.5 rounded-xl border border-[#EAEAE7]">
+              <li>Tap the <strong className="text-[#171717]">Share</strong> icon at the bottom of Safari.</li>
+              <li>Scroll down and tap <strong className="text-[#171717]">Add to Home Screen</strong>.</li>
+              <li>Tap <strong className="text-[#0B8062]">Add</strong> in the top-right corner.</li>
             </ol>
             <button
               onClick={() => setShowIOSGuide(false)}
-              className="w-full py-3 text-xs font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-xl transition min-h-[44px] focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none"
+              className="w-full py-3 text-xs font-semibold text-white bg-[#0B8062] hover:bg-[#096e54] rounded-xl transition min-h-[44px] focus-visible:ring-2 focus-visible:ring-[#0B8062] focus-visible:outline-none cursor-pointer"
             >
               Done
             </button>

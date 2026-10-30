@@ -1,4 +1,4 @@
-import { UserProfile, UserTargets, MealEntry, WaterLog, WorkoutEntry, SavedMealTemplate } from '../types';
+import { UserProfile, UserTargets, MealEntry, WaterLog, WorkoutEntry, SavedMealTemplate, WeightLog } from '../types';
 import { getTodayDateString, shiftDate, NEPAL_TIMEZONE } from '../utils/nepalTime';
 
 /**
@@ -35,6 +35,7 @@ export const DEMO_USER_TARGETS: UserTargets = {
   waterMl: 3000,
   dailySteps: 8500,
   activeMinutes: 45,
+  goalWeightKg: 68,
   isCustom: true,
 };
 
@@ -514,5 +515,90 @@ export const DEMO_SAVED_MEALS: SavedMealTemplate[] = [
     totalFiber: 8.6,
     frequencyUsed: 22,
     lastUsedAt: yesterdayStr,
+  },
+];
+
+export const DEMO_WEIGHT_LOGS: WeightLog[] = [
+  {
+    id: 'wl_1',
+    userId: 'demo_user_phase1',
+    date: shiftDate(todayStr, -28),
+    weightKg: 71.4,
+    weightReported: 71.4,
+    weightUnit: 'kg',
+    bmi: 23.3,
+    notes: 'Morning weigh-in after wake-up',
+    createdAt: '2026-09-21T02:00:00Z',
+  },
+  {
+    id: 'wl_2',
+    userId: 'demo_user_phase1',
+    date: shiftDate(todayStr, -24),
+    weightKg: 71.1,
+    weightReported: 71.1,
+    weightUnit: 'kg',
+    bmi: 23.2,
+    createdAt: '2026-09-25T02:00:00Z',
+  },
+  {
+    id: 'wl_3',
+    userId: 'demo_user_phase1',
+    date: shiftDate(todayStr, -20),
+    weightKg: 70.9,
+    weightReported: 70.9,
+    weightUnit: 'kg',
+    bmi: 23.1,
+    createdAt: '2026-09-29T02:00:00Z',
+  },
+  {
+    id: 'wl_4',
+    userId: 'demo_user_phase1',
+    date: shiftDate(todayStr, -15),
+    weightKg: 70.8,
+    weightReported: 70.8,
+    weightUnit: 'kg',
+    bmi: 23.1,
+    createdAt: '2026-10-04T02:00:00Z',
+  },
+  {
+    id: 'wl_5',
+    userId: 'demo_user_phase1',
+    date: shiftDate(todayStr, -10),
+    weightKg: 70.5,
+    weightReported: 70.5,
+    weightUnit: 'kg',
+    bmi: 23.0,
+    createdAt: '2026-10-09T02:00:00Z',
+  },
+  {
+    id: 'wl_6',
+    userId: 'demo_user_phase1',
+    date: shiftDate(todayStr, -6),
+    weightKg: 70.2,
+    weightReported: 70.2,
+    weightUnit: 'kg',
+    bmi: 22.9,
+    createdAt: '2026-10-13T02:00:00Z',
+  },
+  {
+    id: 'wl_7',
+    userId: 'demo_user_phase1',
+    date: shiftDate(todayStr, -3),
+    weightKg: 70.1,
+    weightReported: 70.1,
+    weightUnit: 'kg',
+    bmi: 22.9,
+    createdAt: '2026-10-16T02:00:00Z',
+  },
+  {
+    id: 'wl_8',
+    userId: 'demo_user_phase1',
+    date: todayStr,
+    weightKg: 70.0,
+    weightReported: 70.0,
+    weightUnit: 'kg',
+    bmi: 22.9,
+    notes: 'Consistent morning check-in',
+    createdAt: new Date().toISOString(),
   },
 ];

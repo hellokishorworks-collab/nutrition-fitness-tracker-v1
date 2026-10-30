@@ -321,12 +321,12 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
       <div className="flex items-center justify-between mb-4">
         <button
           onClick={onBack}
-          className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition"
+          className="flex items-center gap-1.5 text-xs text-[#6B6B6B] hover:text-[#171717] transition cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Dashboard</span>
         </button>
-        <span className="text-sm font-bold text-white">Activity &amp; Movement</span>
+        <span className="text-sm font-bold text-[#171717]">Activity &amp; Movement</span>
         <button
           onClick={() => {
             if (isFormOpen) {
@@ -336,7 +336,7 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
               handleOpenAdd('strength');
             }
           }}
-          className="flex items-center gap-1 text-xs font-semibold text-emerald-400 hover:text-emerald-300"
+          className="flex items-center gap-1 text-xs font-semibold text-[#0B8062] hover:text-[#096e54] cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>{isFormOpen ? 'Close Form' : 'Log Session'}</span>
@@ -344,11 +344,11 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
       </div>
 
       {/* Sub-view Navigation */}
-      <div className="grid grid-cols-3 gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl mb-4 text-xs font-semibold">
+      <div className="grid grid-cols-3 gap-1 p-1 bg-white border border-[#EAEAE7] rounded-xl mb-4 text-xs font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
         <button
           onClick={() => setActiveSubView('log')}
-          className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition ${
-            activeSubView === 'log' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+          className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            activeSubView === 'log' ? 'bg-[#171717] text-white shadow-xs' : 'text-[#6B6B6B] hover:text-[#171717]'
           }`}
         >
           <Activity className="w-3.5 h-3.5" />
@@ -356,8 +356,8 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
         </button>
         <button
           onClick={() => setActiveSubView('history')}
-          className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition ${
-            activeSubView === 'history' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+          className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            activeSubView === 'history' ? 'bg-[#171717] text-white shadow-xs' : 'text-[#6B6B6B] hover:text-[#171717]'
           }`}
         >
           <History className="w-3.5 h-3.5" />
@@ -370,8 +370,8 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
               setSelectedExerciseForHistory(allHistoricalExercises[0]);
             }
           }}
-          className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition ${
-            activeSubView === 'overload' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+          className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            activeSubView === 'overload' ? 'bg-[#171717] text-white shadow-xs' : 'text-[#6B6B6B] hover:text-[#171717]'
           }`}
         >
           <TrendingUp className="w-3.5 h-3.5" />
@@ -381,39 +381,39 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
 
       {/* View 1: Daily Log */}
       {activeSubView === 'log' && (
-        <div className="space-y-5">
+        <div className="space-y-4">
           <DateNavigator selectedDate={selectedDate} onSelectDate={onSelectDate} />
 
           {/* Quick Stats Strip */}
           <div className="grid grid-cols-2 gap-3">
-            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-              <span className="text-[10px] text-slate-400 uppercase tracking-wider block font-semibold">
+            <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+              <span className="text-[10px] text-[#6B6B6B] uppercase tracking-wider block font-semibold">
                 Daily Walking &amp; Steps
               </span>
-              <div className="text-xl font-bold text-white mt-1 tabular-nums">
+              <div className="text-xl font-bold text-[#171717] mt-1 tabular-nums">
                 {totalDaySteps > 0 ? (
-                  <span>{totalDaySteps.toLocaleString()} <span className="text-xs font-normal text-slate-400">steps</span></span>
+                  <span>{totalDaySteps.toLocaleString()} <span className="text-xs font-normal text-[#6B6B6B]">steps</span></span>
                 ) : (
-                  <span className="text-slate-500 text-sm font-semibold">Not logged</span>
+                  <span className="text-[#6B6B6B] text-sm font-semibold">Not logged</span>
                 )}
               </div>
-              <span className="text-[10px] text-slate-500 block mt-0.5">
+              <span className="text-[10px] text-[#6B6B6B] block mt-0.5">
                 Self-reported by user
               </span>
             </div>
 
-            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-              <span className="text-[10px] text-slate-400 uppercase tracking-wider block font-semibold">
+            <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+              <span className="text-[10px] text-[#6B6B6B] uppercase tracking-wider block font-semibold">
                 Active Workout Time
               </span>
-              <div className="text-xl font-bold text-white mt-1 tabular-nums">
+              <div className="text-xl font-bold text-[#171717] mt-1 tabular-nums">
                 {totalDayMinutes > 0 ? (
-                  <span>{totalDayMinutes} <span className="text-xs font-normal text-slate-400">mins total</span></span>
+                  <span>{totalDayMinutes} <span className="text-xs font-normal text-[#6B6B6B]">mins total</span></span>
                 ) : (
-                  <span className="text-slate-500 text-sm font-semibold">Not logged</span>
+                  <span className="text-[#6B6B6B] text-sm font-semibold">Not logged</span>
                 )}
               </div>
-              <span className="text-[10px] text-slate-500 block mt-0.5">
+              <span className="text-[10px] text-[#6B6B6B] block mt-0.5">
                 {dayWorkouts.length} session(s) logged
               </span>
             </div>
@@ -424,16 +424,16 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
             <div className="flex gap-2">
               <button
                 onClick={() => handleOpenAdd('walk')}
-                className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-800 hover:border-emerald-500/50 text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
+                className="flex-1 py-2.5 px-3 rounded-xl bg-white border border-[#EAEAE7] hover:border-[#0B8062]/50 text-[#171717] text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
               >
-                <Footprints className="w-4 h-4 text-emerald-400" />
+                <Footprints className="w-4 h-4 text-[#0B8062]" />
                 <span>Log Walk / Steps</span>
               </button>
               <button
                 onClick={() => handleOpenAdd('strength')}
-                className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-800 hover:border-amber-500/50 text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
+                className="flex-1 py-2.5 px-3 rounded-xl bg-white border border-[#EAEAE7] hover:border-[#0B8062]/50 text-[#171717] text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
               >
-                <Dumbbell className="w-4 h-4 text-amber-400" />
+                <Dumbbell className="w-4 h-4 text-[#0B8062]" />
                 <span>Log Strength Workout</span>
               </button>
             </div>
@@ -443,78 +443,70 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
           {isFormOpen && (
             <form
               onSubmit={handleSubmitForm}
-              className="bg-slate-900/95 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl"
+              className="bg-white border border-[#EAEAE7] rounded-2xl p-5 space-y-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)]"
             >
-              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  {editingWorkoutId ? <Edit2 className="w-4 h-4 text-amber-400" /> : <Plus className="w-4 h-4 text-emerald-400" />}
+              <div className="flex items-center justify-between border-b border-[#EAEAE7] pb-3">
+                <h3 className="text-sm font-bold text-[#171717] flex items-center gap-2">
+                  {editingWorkoutId ? <Edit2 className="w-4 h-4 text-[#0B8062]" /> : <Plus className="w-4 h-4 text-[#0B8062]" />}
                   <span>{editingWorkoutId ? 'Edit Activity Session' : 'Record New Session'}</span>
                 </h3>
                 <button
                   type="button"
                   onClick={() => setIsFormOpen(false)}
                   aria-label="Close workout form"
-                  className="text-slate-400 hover:text-white p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:outline-none cursor-pointer"
+                  className="text-[#6B6B6B] hover:text-[#171717] p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              {/* Date & Title */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
-                    Date of Session
-                  </label>
-                  <input
-                    type="date"
-                    value={formDate}
-                    onChange={(e) => setFormDate(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
-                    required
-                  />
-                </div>
+              {/* Workout Type Selector */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  { id: 'walk', label: 'Walk / Steps', icon: <Footprints className="w-3.5 h-3.5" /> },
+                  { id: 'strength', label: 'Strength', icon: <Dumbbell className="w-3.5 h-3.5" /> },
+                  { id: 'cardio', label: 'Cardio / Run', icon: <Activity className="w-3.5 h-3.5" /> },
+                  { id: 'calisthenics', label: 'Bodyweight', icon: <Activity className="w-3.5 h-3.5" /> },
+                ].map((t) => (
+                  <button
+                    type="button"
+                    key={t.id}
+                    onClick={() => {
+                      setWorkoutType(t.id as WorkoutType);
+                      if (t.id === 'walk' && !workoutTitle.includes('Session')) {
+                        setWorkoutTitle('Morning / Evening Walk');
+                      }
+                    }}
+                    className={`py-2 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      workoutType === t.id
+                        ? 'bg-[#0B8062] text-white shadow-xs'
+                        : 'bg-[#F5F5F3] border border-[#EAEAE7] text-[#6B6B6B] hover:text-[#171717]'
+                    }`}
+                  >
+                    {t.icon}
+                    <span>{t.label}</span>
+                  </button>
+                ))}
+              </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
-                    Session Title
+              {/* Title & Duration */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#171717] mb-1">
+                    Activity Title
                   </label>
                   <input
                     type="text"
                     value={workoutTitle}
                     onChange={(e) => setWorkoutTitle(e.target.value)}
-                    placeholder="e.g. Upper Body Strength / Morning Brisk Walk"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
+                    placeholder="e.g. Upper Body Push, Brisk Park Walk"
+                    className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3 py-2 text-xs text-[#171717] focus:outline-none focus:border-[#0B8062] focus:bg-white transition"
+                    required
                   />
                 </div>
-              </div>
-
-              {/* Activity Type & Duration */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
-                    Activity Type
-                  </label>
-                  <select
-                    value={workoutType}
-                    onChange={(e) => setWorkoutType(e.target.value as WorkoutType)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
-                  >
-                    <option value="strength">Strength / Weights</option>
-                    <option value="walk">Walking / Steps</option>
-                    <option value="cardio">Cardio / Running</option>
-                    <option value="cycling">Cycling</option>
-                    <option value="swimming">Swimming</option>
-                    <option value="yoga">Yoga / Stretching</option>
-                    <option value="calisthenics">Bodyweight / Calisthenics</option>
-                    <option value="hiit">HIIT / Circuit</option>
-                    <option value="sport">Sport / Football / Badminton</option>
-                    <option value="other">Other Movement</option>
-                  </select>
-                </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
+                  <label className="block text-xs font-semibold text-[#171717] mb-1">
                     Duration (Minutes)
                   </label>
                   <input
@@ -523,85 +515,73 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                     max="600"
                     value={durationMinutes}
                     onChange={(e) => setDurationMinutes(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white tabular-nums focus:outline-none focus:border-amber-500"
+                    className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3 py-2 text-xs text-[#171717] focus:outline-none focus:border-[#0B8062] focus:bg-white transition tabular-nums"
                     required
                   />
                 </div>
               </div>
 
-              {/* Steps and Distance */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800/80">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
-                    User-Reported Steps (optional)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={stepsInput}
-                    onChange={(e) => setStepsInput(e.target.value)}
-                    placeholder="e.g. 7500"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white tabular-nums focus:outline-none focus:border-emerald-500"
-                  />
-                  <span className="text-[10px] text-slate-500 mt-0.5 block">
-                    Reported by user, never fabricated.
-                  </span>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-400">
-                      Distance (optional)
+              {/* Steps & Distance (Special input for walk/cardio) */}
+              {(workoutType === 'walk' || workoutType === 'cardio') && (
+                <div className="grid grid-cols-2 gap-3 p-3 bg-[#F5F5F3] rounded-xl border border-[#EAEAE7]">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#171717] mb-1">
+                      Reported Steps
                     </label>
-                    <div className="flex gap-1 text-[10px]">
+                    <input
+                      type="number"
+                      min="0"
+                      value={stepsInput}
+                      onChange={(e) => setStepsInput(e.target.value)}
+                      placeholder="e.g. 5400"
+                      className="w-full bg-white border border-[#EAEAE7] rounded-lg px-3 py-1.5 text-xs text-[#171717] tabular-nums focus:outline-none focus:border-[#0B8062]"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-semibold text-[#171717]">Distance</label>
                       <button
                         type="button"
-                        onClick={() => setDistanceUnit('km')}
-                        className={`px-1.5 py-0.5 rounded ${distanceUnit === 'km' ? 'bg-amber-600 text-white' : 'text-slate-400'}`}
+                        onClick={() => setDistanceUnit(distanceUnit === 'km' ? 'miles' : 'km')}
+                        className="text-[10px] font-bold text-[#0B8062] cursor-pointer"
                       >
-                        km
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDistanceUnit('miles')}
-                        className={`px-1.5 py-0.5 rounded ${distanceUnit === 'miles' ? 'bg-amber-600 text-white' : 'text-slate-400'}`}
-                      >
-                        miles
+                        Unit: {distanceUnit}
                       </button>
                     </div>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={distanceInput}
+                      onChange={(e) => setDistanceInput(e.target.value)}
+                      placeholder={distanceUnit === 'km' ? '3.5 km' : '2.2 miles'}
+                      className="w-full bg-white border border-[#EAEAE7] rounded-lg px-3 py-1.5 text-xs text-[#171717] tabular-nums focus:outline-none focus:border-[#0B8062]"
+                    />
                   </div>
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={distanceInput}
-                    onChange={(e) => setDistanceInput(e.target.value)}
-                    placeholder={`e.g. 4.5 ${distanceUnit}`}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white tabular-nums focus:outline-none focus:border-amber-500"
-                  />
                 </div>
-              </div>
+              )}
 
-              {/* Exercises & Sets for Strength / Bodyweight */}
+              {/* Strength Exercises Section */}
               {(workoutType === 'strength' || workoutType === 'calisthenics') && (
-                <div className="pt-2 border-t border-slate-800/80 space-y-3">
+                <div className="space-y-3 pt-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#171717]">
                       Exercises &amp; Working Sets
                     </span>
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-slate-400">Weight:</span>
+                      <span className="text-[11px] text-[#6B6B6B]">Weight:</span>
                       <button
                         type="button"
                         onClick={() => setWeightUnit('kg')}
-                        className={`px-2 py-0.5 text-[10px] font-bold rounded ${weightUnit === 'kg' ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-400'}`}
+                        className={`px-2 py-0.5 text-[10px] font-bold rounded cursor-pointer ${weightUnit === 'kg' ? 'bg-[#0B8062] text-white' : 'bg-[#F5F5F3] text-[#6B6B6B]'}`}
                       >
                         kg
                       </button>
                       <button
                         type="button"
                         onClick={() => setWeightUnit('lbs')}
-                        className={`px-2 py-0.5 text-[10px] font-bold rounded ${weightUnit === 'lbs' ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-400'}`}
+                        className={`px-2 py-0.5 text-[10px] font-bold rounded cursor-pointer ${weightUnit === 'lbs' ? 'bg-[#0B8062] text-white' : 'bg-[#F5F5F3] text-[#6B6B6B]'}`}
                       >
                         lbs
                       </button>
@@ -609,19 +589,19 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                   </div>
 
                   {exercises.map((ex) => (
-                    <div key={ex.id} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2">
+                    <div key={ex.id} className="bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <input
                           type="text"
                           value={ex.name}
                           onChange={(e) => handleUpdateExerciseName(ex.id, e.target.value)}
                           placeholder="Exercise name (e.g. Dumbbell Bench Press)"
-                          className="bg-transparent text-xs font-bold text-white border-b border-dashed border-slate-700 focus:outline-none focus:border-amber-500 flex-1 py-1"
+                          className="bg-transparent text-xs font-bold text-[#171717] border-b border-dashed border-[#EAEAE7] focus:outline-none focus:border-[#0B8062] flex-1 py-1"
                         />
                         <button
                           type="button"
                           onClick={() => handleRemoveExercise(ex.id)}
-                          className="text-slate-600 hover:text-rose-400 p-1"
+                          className="text-[#9CA3AF] hover:text-[#D64545] p-1 cursor-pointer"
                           title="Remove exercise"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -631,34 +611,34 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                       {/* Sets list */}
                       <div className="space-y-1.5 pt-1">
                         {ex.sets.map((set, setIdx) => (
-                          <div key={setIdx} className="flex items-center gap-2 text-xs text-slate-400">
-                            <span className="w-12 font-mono text-[11px]">Set {set.setNumber}</span>
+                          <div key={setIdx} className="flex items-center gap-2 text-xs text-[#171717]">
+                            <span className="w-12 font-mono text-[11px] text-[#6B6B6B]">Set {set.setNumber}</span>
                             <input
                               type="number"
                               min="1"
                               value={set.reps}
                               onChange={(e) => handleUpdateSet(ex.id, setIdx, 'reps', e.target.value)}
-                              className="w-14 bg-slate-900 border border-slate-800 rounded px-2 py-1 text-white text-center tabular-nums text-xs"
+                              className="w-14 bg-white border border-[#EAEAE7] rounded px-2 py-1 text-[#171717] text-center tabular-nums text-xs focus:outline-none focus:border-[#0B8062]"
                               placeholder="Reps"
                             />
-                            <span className="text-[10px]">reps @</span>
+                            <span className="text-[10px] text-[#6B6B6B]">reps @</span>
                             <input
                               type="number"
                               step="any"
                               min="0"
                               value={set.weightReported !== undefined ? set.weightReported : set.weightKg}
                               onChange={(e) => handleUpdateSet(ex.id, setIdx, 'weight', e.target.value)}
-                              className="w-16 bg-slate-900 border border-slate-800 rounded px-2 py-1 text-white text-center tabular-nums text-xs"
+                              className="w-16 bg-white border border-[#EAEAE7] rounded px-2 py-1 text-[#171717] text-center tabular-nums text-xs focus:outline-none focus:border-[#0B8062]"
                               placeholder={weightUnit}
                             />
-                            <span className="text-[10px]">{weightUnit}</span>
+                            <span className="text-[10px] text-[#6B6B6B]">{weightUnit}</span>
 
-                            <label className="flex items-center gap-1 ml-auto text-[10px] text-slate-400 cursor-pointer">
+                            <label className="flex items-center gap-1 ml-auto text-[10px] text-[#6B6B6B] cursor-pointer">
                               <input
                                 type="checkbox"
                                 checked={set.completed}
                                 onChange={(e) => handleUpdateSet(ex.id, setIdx, 'completed', e.target.checked)}
-                                className="accent-amber-500 rounded"
+                                className="accent-[#0B8062] rounded"
                               />
                               <span>Done</span>
                             </label>
@@ -666,7 +646,7 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                             <button
                               type="button"
                               onClick={() => handleRemoveSet(ex.id, setIdx)}
-                              className="text-slate-600 hover:text-rose-400 ml-1 px-1"
+                              className="text-[#9CA3AF] hover:text-[#D64545] ml-1 px-1 cursor-pointer"
                             >
                               ×
                             </button>
@@ -677,7 +657,7 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                       <button
                         type="button"
                         onClick={() => handleAddSet(ex.id)}
-                        className="text-[11px] font-medium text-amber-400 hover:text-amber-300 pt-1"
+                        className="text-[11px] font-medium text-[#0B8062] hover:text-[#096e54] pt-1 cursor-pointer"
                       >
                         + Add Set
                       </button>
@@ -687,7 +667,7 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                   <button
                     type="button"
                     onClick={handleAddExercise}
-                    className="w-full py-2 rounded-xl border border-dashed border-slate-800 hover:border-amber-500/50 text-xs font-semibold text-slate-300 hover:text-white transition"
+                    className="w-full py-2 rounded-xl border border-dashed border-[#EAEAE7] hover:border-[#0B8062] text-xs font-semibold text-[#6B6B6B] hover:text-[#171717] transition cursor-pointer"
                   >
                     + Add Another Exercise
                   </button>
@@ -695,9 +675,9 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
               )}
 
               {/* Effort & Notes */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800/80">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#EAEAE7]">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
+                  <label className="block text-xs font-semibold text-[#171717] mb-1">
                     Perceived Exertion (RPE 1–10): {perceivedEffort}
                   </label>
                   <input
@@ -706,9 +686,9 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                     max="10"
                     value={perceivedEffort}
                     onChange={(e) => setPerceivedEffort(Number(e.target.value))}
-                    className="w-full accent-amber-500"
+                    className="w-full accent-[#0B8062]"
                   />
-                  <div className="flex justify-between text-[10px] text-slate-500">
+                  <div className="flex justify-between text-[10px] text-[#6B6B6B]">
                     <span>1 (Very Light)</span>
                     <span>7 (Moderate)</span>
                     <span>10 (Max Effort)</span>
@@ -716,7 +696,7 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
+                  <label className="block text-xs font-semibold text-[#171717] mb-1">
                     Performance Notes
                   </label>
                   <input
@@ -724,7 +704,7 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Energy, joint comfort, recovery feel..."
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
+                    className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3 py-2 text-xs text-[#171717] focus:outline-none focus:border-[#0B8062] focus:bg-white transition"
                   />
                 </div>
               </div>
@@ -737,13 +717,13 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                     setIsFormOpen(false);
                     setEditingWorkoutId(null);
                   }}
-                  className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+                  className="flex-1 py-2.5 rounded-xl bg-[#F5F5F3] hover:bg-[#EAEAE7] text-[#171717] text-xs font-semibold transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs active:scale-[0.98] transition shadow-md min-h-[44px]"
+                  className="flex-1 py-2.5 rounded-xl bg-[#0B8062] hover:bg-[#096e54] text-white font-semibold text-xs active:scale-[0.98] transition shadow-xs min-h-[44px] cursor-pointer"
                 >
                   {editingWorkoutId ? 'Update Session' : 'Save Session'}
                 </button>
@@ -753,44 +733,44 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
 
           {/* Logged Workouts List for Selected Date */}
           <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#171717]">
               Logged Sessions for Date ({dayWorkouts.length})
             </h3>
 
             {dayWorkouts.length === 0 ? (
-              <div className="bg-slate-900/40 border border-slate-800 rounded-2xl p-8 text-center">
-                <Activity className="w-8 h-8 text-slate-600 mx-auto mb-2 opacity-50" />
-                <p className="text-xs text-slate-400 font-medium">
+              <div className="bg-white border border-[#EAEAE7] rounded-2xl p-8 text-center shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+                <Activity className="w-8 h-8 text-[#9CA3AF] mx-auto mb-2 opacity-50" />
+                <p className="text-xs text-[#171717] font-medium">
                   Workouts: Not logged for this date.
                 </p>
-                <p className="text-[11px] text-slate-500 mt-1 mb-4">
+                <p className="text-[11px] text-[#6B6B6B] mt-1 mb-4">
                   No movement or workout activities recorded yet.
                 </p>
                 <button
                   onClick={() => handleOpenAdd('strength')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B8062] hover:bg-[#096e54] text-white text-xs font-semibold transition cursor-pointer shadow-xs"
                 >
-                  <Plus className="w-3.5 h-3.5 text-amber-400" />
+                  <Plus className="w-3.5 h-3.5 text-white" />
                   <span>Log Activity Session</span>
                 </button>
               </div>
             ) : (
               dayWorkouts.map((wo) => (
-                <div key={wo.id} className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div key={wo.id} className="bg-white border border-[#EAEAE7] rounded-2xl p-4 space-y-3 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                      <div className="w-10 h-10 rounded-xl bg-[#E4F6EF] flex items-center justify-center text-[#0B8062]">
                         {wo.workoutType === 'walk' ? (
-                          <Footprints className="w-5 h-5 text-emerald-400" />
+                          <Footprints className="w-5 h-5 text-[#0B8062]" />
                         ) : (
-                          <Dumbbell className="w-5 h-5" />
+                          <Dumbbell className="w-5 h-5 text-[#0B8062]" />
                         )}
                       </div>
                       <div>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-400 block">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[#0B8062] block">
                           {wo.workoutType} · {wo.durationMinutes} mins
                         </span>
-                        <h4 className="text-sm font-bold text-white">
+                        <h4 className="text-sm font-bold text-[#171717]">
                           {wo.title}
                         </h4>
                       </div>
@@ -799,14 +779,14 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => handleOpenEdit(wo)}
-                        className="p-1.5 text-slate-500 hover:text-amber-400 rounded-lg hover:bg-slate-800 transition"
+                        className="p-1.5 text-[#6B6B6B] hover:text-[#171717] rounded-lg hover:bg-[#F5F5F3] transition cursor-pointer"
                         title="Edit workout"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => onDeleteWorkout(wo.id)}
-                        className="p-1.5 text-slate-500 hover:text-rose-400 rounded-lg hover:bg-slate-800 transition"
+                        className="p-1.5 text-[#9CA3AF] hover:text-[#D64545] rounded-lg hover:bg-red-50 transition cursor-pointer"
                         title="Delete workout"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -816,20 +796,20 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
 
                   {/* Reported Steps / Distance */}
                   {(wo.stepsReported || wo.distanceKm || wo.distanceReported) && (
-                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300 pt-1 border-t border-slate-800/60">
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-[#171717] pt-1 border-t border-[#EAEAE7]">
                       {wo.stepsReported && (
                         <span className="tabular-nums">
-                          <Footprints className="w-3.5 h-3.5 inline mr-1 text-emerald-400" />
+                          <Footprints className="w-3.5 h-3.5 inline mr-1 text-[#0B8062]" />
                           {wo.stepsReported.toLocaleString()} steps (user-reported)
                         </span>
                       )}
                       {(wo.distanceReported || wo.distanceKm) && (
-                        <span className="tabular-nums text-slate-400">
+                        <span className="tabular-nums text-[#6B6B6B]">
                           Distance: {wo.distanceReported || wo.distanceKm} {wo.distanceUnit || 'km'}
                         </span>
                       )}
                       {wo.perceivedEffort && (
-                        <span className="text-slate-400 text-[11px]">
+                        <span className="text-[#6B6B6B] text-[11px]">
                           RPE: {wo.perceivedEffort}/10
                         </span>
                       )}
@@ -838,17 +818,17 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
 
                   {/* Exercises with Progressive Overload Analysis */}
                   {wo.exercises && wo.exercises.length > 0 && (
-                    <div className="bg-slate-950/70 rounded-xl p-3 space-y-3 border border-slate-800/60">
-                      <span className="text-[10px] text-slate-500 uppercase tracking-wider block font-semibold">
+                    <div className="bg-[#F5F5F3] rounded-xl p-3 space-y-3 border border-[#EAEAE7]">
+                      <span className="text-[10px] text-[#6B6B6B] uppercase tracking-wider block font-semibold">
                         Exercises &amp; Progressive Overload Check:
                       </span>
                       {wo.exercises.map((ex, i) => {
                         const overloadResult = analyzeProgressiveOverload(ex, wo.date, workouts);
                         return (
-                          <div key={i} className="text-xs space-y-1 border-b border-slate-900 pb-2 last:border-b-0 last:pb-0">
+                          <div key={i} className="text-xs space-y-1 border-b border-[#EAEAE7] pb-2 last:border-b-0 last:pb-0">
                             <div className="flex items-center justify-between">
-                              <span className="font-semibold text-white">{ex.name}</span>
-                              <span className="text-[10px] text-slate-400">
+                              <span className="font-semibold text-[#171717]">{ex.name}</span>
+                              <span className="text-[10px] text-[#6B6B6B]">
                                 {ex.sets.map((s) => `${s.reps}r @ ${s.weightReported || s.weightKg || 0}${s.weightUnit || 'kg'}`).join(' · ')}
                               </span>
                             </div>
@@ -857,21 +837,21 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                             {overloadResult.hasPriorData ? (
                               <div className={`p-2 rounded-lg text-[11px] ${
                                 overloadResult.overloadStatus === 'overload_achieved'
-                                  ? 'bg-emerald-950/40 border border-emerald-800/50 text-emerald-300'
+                                  ? 'bg-[#E4F6EF] border border-[#19B58A]/30 text-[#0B8062]'
                                   : overloadResult.overloadStatus === 'matched'
-                                  ? 'bg-slate-900 border border-slate-800 text-slate-300'
-                                  : 'bg-amber-950/30 border border-amber-800/40 text-amber-300'
+                                  ? 'bg-white border border-[#EAEAE7] text-[#171717]'
+                                  : 'bg-amber-50 border border-amber-200 text-amber-800'
                               }`}>
                                 <div className="font-semibold flex items-center gap-1">
-                                  <Sparkles className="w-3 h-3 text-amber-400" />
+                                  <Sparkles className="w-3 h-3 text-[#0B8062]" />
                                   <span>{overloadResult.headline}</span>
                                 </div>
                                 <p className="text-[10px] opacity-90 mt-0.5">{overloadResult.comparisonDetails}</p>
                                 <p className="text-[10px] italic mt-1 opacity-80">{overloadResult.suggestion}</p>
                               </div>
                             ) : (
-                              <div className="p-2 rounded-lg text-[10px] bg-slate-900 border border-slate-800 text-slate-400">
-                                <span className="font-semibold text-slate-300">Baseline Session:</span> No earlier comparable session recorded. {overloadResult.suggestion}
+                              <div className="p-2 rounded-lg text-[10px] bg-white border border-[#EAEAE7] text-[#6B6B6B]">
+                                <span className="font-semibold text-[#171717]">Baseline Session:</span> No earlier comparable session recorded. {overloadResult.suggestion}
                               </div>
                             )}
                           </div>
@@ -881,7 +861,7 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                   )}
 
                   {wo.notes && (
-                    <p className="text-[11px] text-slate-400 italic">
+                    <p className="text-[11px] text-[#6B6B6B] italic">
                       "{wo.notes}"
                     </p>
                   )}
@@ -895,17 +875,17 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
       {/* View 2: Movement History Timeline */}
       {activeSubView === 'history' && (
         <div className="space-y-4">
-          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
+          <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#171717] mb-1">
               Movement History Timeline
             </h3>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-[#6B6B6B]">
               Aggregated from self-reported walking, steps, and workout sessions across dates.
             </p>
           </div>
 
           {workouts.length === 0 ? (
-            <div className="bg-slate-900/40 border border-slate-800 rounded-2xl p-8 text-center text-slate-500 text-xs">
+            <div className="bg-white border border-[#EAEAE7] rounded-2xl p-8 text-center text-[#6B6B6B] text-xs shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
               No movement sessions recorded yet across any dates.
             </div>
           ) : (
@@ -924,26 +904,26 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                         onSelectDate(d);
                         setActiveSubView('log');
                       }}
-                      className="bg-slate-900/80 border border-slate-800 hover:border-amber-500/50 rounded-2xl p-4 cursor-pointer transition"
+                      className="bg-white border border-[#EAEAE7] hover:border-[#0B8062]/40 rounded-2xl p-4 cursor-pointer transition shadow-[0_1px_3px_rgba(0,0,0,0.02)]"
                     >
                       <div className="flex items-center justify-between mb-2">
-                        <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-amber-400" />
+                        <span className="text-xs font-bold text-[#171717] flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5 text-[#0B8062]" />
                           <span>{d}</span>
                         </span>
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-[11px] text-[#6B6B6B]">
                           {dayWs.length} session(s) · {dayMinutes}m active
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-4 text-xs text-slate-300">
+                      <div className="flex items-center gap-4 text-xs text-[#171717]">
                         {daySteps > 0 && (
                           <span className="tabular-nums">
-                            <Footprints className="w-3.5 h-3.5 inline mr-1 text-emerald-400" />
+                            <Footprints className="w-3.5 h-3.5 inline mr-1 text-[#0B8062]" />
                             {daySteps.toLocaleString()} steps
                           </span>
                         )}
-                        <span className="text-slate-400">
+                        <span className="text-[#6B6B6B]">
                           {dayWs.map((w) => w.title).join(', ')}
                         </span>
                       </div>
@@ -958,24 +938,24 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
       {/* View 3: Progressive Overload Tracker */}
       {activeSubView === 'overload' && (
         <div className="space-y-4">
-          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-1 flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-amber-400" />
+          <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#171717] mb-1 flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-[#0B8062]" />
               <span>Progressive Overload Analyzer</span>
             </h3>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
+            <p className="text-[11px] text-[#6B6B6B] leading-relaxed">
               Analyzes genuine volume and load increments strictly against earlier recorded sessions. Never invents progressions or recommends excessive volume.
             </p>
 
             {allHistoricalExercises.length > 0 && (
               <div className="mt-3">
-                <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                <label className="block text-[11px] font-semibold text-[#171717] mb-1">
                   Select Exercise to Inspect
                 </label>
                 <select
                   value={selectedExerciseForHistory}
                   onChange={(e) => setSelectedExerciseForHistory(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
+                  className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3 py-2 text-xs text-[#171717] focus:outline-none focus:border-[#0B8062] focus:bg-white transition"
                 >
                   {allHistoricalExercises.map((exName) => (
                     <option key={exName} value={exName}>
@@ -988,12 +968,12 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
           </div>
 
           {allHistoricalExercises.length === 0 ? (
-            <div className="bg-slate-900/40 border border-slate-800 rounded-2xl p-8 text-center text-slate-500 text-xs">
+            <div className="bg-white border border-[#EAEAE7] rounded-2xl p-8 text-center text-[#6B6B6B] text-xs shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
               No strength exercises recorded yet. Log a workout with exercises to begin tracking progression.
             </div>
           ) : (
             <div className="space-y-3">
-              <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+              <h4 className="text-xs font-bold text-[#171717] uppercase tracking-wider">
                 Session History for "{selectedExerciseForHistory}"
               </h4>
 
@@ -1011,13 +991,13 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
                   const result = analyzeProgressiveOverload(targetEx, wo.date, workouts);
 
                   return (
-                    <div key={wo.id} className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-2">
+                    <div key={wo.id} className="bg-white border border-[#EAEAE7] rounded-2xl p-4 space-y-2 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-white">{wo.date}</span>
-                        <span className="text-[11px] text-amber-400 font-semibold">{wo.title}</span>
+                        <span className="text-xs font-bold text-[#171717]">{wo.date}</span>
+                        <span className="text-[11px] text-[#0B8062] font-semibold">{wo.title}</span>
                       </div>
 
-                      <div className="text-xs text-slate-300">
+                      <div className="text-xs text-[#171717]">
                         {targetEx.sets
                           .map((s) => `${s.reps}r @ ${s.weightReported || s.weightKg || 0}${s.weightUnit || 'kg'}`)
                           .join(' · ')}
@@ -1025,15 +1005,15 @@ export const ActivityWorkoutScreen: React.FC<ActivityWorkoutScreenProps> = ({
 
                       <div className={`p-2.5 rounded-xl text-[11px] ${
                         result.overloadStatus === 'overload_achieved'
-                          ? 'bg-emerald-950/40 border border-emerald-800/50 text-emerald-300'
+                          ? 'bg-[#E4F6EF] border border-[#19B58A]/30 text-[#0B8062]'
                           : result.overloadStatus === 'matched'
-                          ? 'bg-slate-950 border border-slate-800 text-slate-300'
+                          ? 'bg-[#F5F5F3] border border-[#EAEAE7] text-[#171717]'
                           : result.overloadStatus === 'first_session'
-                          ? 'bg-slate-950 border border-slate-800 text-slate-400'
-                          : 'bg-amber-950/30 border border-amber-800/40 text-amber-300'
+                          ? 'bg-[#F5F5F3] border border-[#EAEAE7] text-[#6B6B6B]'
+                          : 'bg-amber-50 border border-amber-200 text-amber-800'
                       }`}>
                         <div className="font-semibold flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                          <Sparkles className="w-3.5 h-3.5 text-[#0B8062]" />
                           <span>{result.headline}</span>
                         </div>
                         <p className="text-[10px] mt-0.5 opacity-90">{result.comparisonDetails}</p>

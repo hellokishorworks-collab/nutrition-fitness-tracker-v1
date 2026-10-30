@@ -106,6 +106,24 @@
         "createdAt": { "type": "string" }
       },
       "required": ["id", "userId", "title", "mealType", "foodItems", "totalCalories"]
+    },
+    "WeightLog": {
+      "title": "WeightLog",
+      "description": "Weight measurement entry with optional BMI and notes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 10 },
+        "weightKg": { "type": "number" },
+        "weightReported": { "type": "number" },
+        "weightUnit": { "type": "string", "enum": ["kg", "lbs"] },
+        "bmi": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "date", "weightKg"]
     }
   },
   "firestore": {
@@ -132,6 +150,10 @@
     "/users/{userId}/saved_meals/{savedMealId}": {
       "schema": "SavedMeal",
       "description": "Frequently used meal templates"
+    },
+    "/users/{userId}/weight_logs/{weightId}": {
+      "schema": "WeightLog",
+      "description": "Weight and BMI log entries"
     }
   }
 }

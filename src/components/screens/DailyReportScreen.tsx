@@ -47,13 +47,13 @@ export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({
   // Practical non-punitive suggestions (max 3)
   const suggestions: string[] = [];
   if (totalFiber < (targets.fiberGrams || 28)) {
-    suggestions.push('Include an extra serving of seasonal green saag, lentils (dal), or an unpeeled apple to comfortably reach your fiber benchmark.');
+    suggestions.push('Include an extra serving of seasonal green saag, lentils (dal), or fresh fruit to comfortably reach your fiber benchmark.');
   }
   if (hasWater && totalWaterMl < (targets.waterMl || 3000)) {
-    suggestions.push('Keep a water bottle on your desk or drink a full glass of water right after waking up to sustain steady hydration.');
+    suggestions.push('Keep a water bottle near your desk or drink a full glass of water right after waking up to sustain steady hydration.');
   }
   if (totalProtein < (targets.proteinGrams || 100)) {
-    suggestions.push('Consider adding an additional boiled egg, a bowl of chana, or soya chunks with your lunch or evening snack.');
+    suggestions.push('Consider adding an additional boiled egg, a bowl of chana, or soya chunks with your lunch or evening meal.');
   }
   if (suggestions.length === 0) {
     suggestions.push('Maintain your consistent rhythm with balanced whole foods and enjoyable daily movement.');
@@ -65,30 +65,30 @@ export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({
       <div className="flex items-center justify-between mb-4">
         <button
           onClick={onBack}
-          className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition"
+          className="flex items-center gap-1.5 text-xs text-[#6B6B6B] hover:text-[#171717] transition cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Dashboard</span>
         </button>
-        <span className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+        <span className="text-xs font-semibold uppercase tracking-wider text-[#0B8062]">
           Daily Summary &amp; Review
         </span>
         <div className="w-12" />
       </div>
 
       {/* Main Report Card */}
-      <div className="bg-slate-900/85 border border-slate-800 rounded-2xl p-5 mb-5 shadow-lg space-y-4">
-        <div className="flex items-start justify-between border-b border-slate-800 pb-3">
+      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-5 mb-5 shadow-[0_1px_3px_rgba(0,0,0,0.02)] space-y-4">
+        <div className="flex items-start justify-between border-b border-[#EAEAE7] pb-3">
           <div>
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">
+            <span className="text-[11px] font-semibold text-[#6B6B6B] block">
               {formatDisplayDate(date, NEPAL_TIMEZONE)} · Nepal Time
             </span>
-            <h2 className="text-lg md:text-xl font-bold text-white mt-0.5">
+            <h2 className="text-lg md:text-xl font-bold text-[#171717] mt-0.5">
               Daily Health &amp; Intake Summary
             </h2>
           </div>
-          <span className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg ${
-            isComplete ? 'bg-emerald-950/70 text-emerald-400 border border-emerald-800/60' : 'bg-amber-950/70 text-amber-400 border border-amber-800/60'
+          <span className={`px-2.5 py-1 text-[11px] font-semibold rounded-full ${
+            isComplete ? 'bg-[#E4F6EF] text-[#0B8062] border border-[#19B58A]/30' : 'bg-amber-50 text-amber-700 border border-amber-200'
           }`}>
             {isComplete ? 'Complete Log' : 'Provisional Log'}
           </span>
@@ -96,53 +96,53 @@ export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({
 
         {/* Nutritional Breakdown Table */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800/60">
-            <span className="text-[10px] text-slate-400 block">Total Energy</span>
-            <span className="text-base font-bold text-white tabular-nums">
+          <div className="bg-[#F5F5F3] p-3 rounded-xl border border-[#EAEAE7]">
+            <span className="text-[11px] text-[#6B6B6B] block">Total Energy</span>
+            <span className="text-base font-bold text-[#171717] tabular-nums">
               {formatKcal(totalCalories)} kcal
             </span>
-            <span className="text-[10px] text-slate-500 block">
+            <span className="text-[10px] text-[#6B6B6B] block mt-0.5">
               of {formatKcal(targets.dailyCalories || 2200)} target
             </span>
           </div>
 
-          <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800/60">
-            <span className="text-[10px] text-slate-400 block">Protein</span>
-            <span className="text-base font-bold text-white tabular-nums">
+          <div className="bg-[#F5F5F3] p-3 rounded-xl border border-[#EAEAE7]">
+            <span className="text-[11px] text-[#6B6B6B] block">Protein</span>
+            <span className="text-base font-bold text-[#171717] tabular-nums">
               {formatGrams(totalProtein)}g
             </span>
-            <span className="text-[10px] text-slate-500 block">
+            <span className="text-[10px] text-[#6B6B6B] block mt-0.5">
               of {targets.proteinGrams || 120}g target
             </span>
           </div>
 
-          <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800/60">
-            <span className="text-[10px] text-slate-400 block">Dietary Fiber</span>
-            <span className="text-base font-bold text-white tabular-nums">
+          <div className="bg-[#F5F5F3] p-3 rounded-xl border border-[#EAEAE7]">
+            <span className="text-[11px] text-[#6B6B6B] block">Dietary Fiber</span>
+            <span className="text-base font-bold text-[#171717] tabular-nums">
               {formatGrams(totalFiber)}g
             </span>
-            <span className="text-[10px] text-slate-500 block">
+            <span className="text-[10px] text-[#6B6B6B] block mt-0.5">
               of {targets.fiberGrams || 30}g target
             </span>
           </div>
 
-          <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800/60">
-            <span className="text-[10px] text-slate-400 block">Hydration</span>
+          <div className="bg-[#F5F5F3] p-3 rounded-xl border border-[#EAEAE7]">
+            <span className="text-[11px] text-[#6B6B6B] block">Hydration</span>
             {hasWater ? (
               <>
-                <span className="text-base font-bold text-white tabular-nums">
+                <span className="text-base font-bold text-[#171717] tabular-nums">
                   {totalWaterMl} ml
                 </span>
-                <span className="text-[10px] text-slate-500 block">
+                <span className="text-[10px] text-[#6B6B6B] block mt-0.5">
                   of {targets.waterMl || 3000} ml target
                 </span>
               </>
             ) : (
               <>
-                <span className="text-xs font-semibold text-slate-400 block mt-1">
+                <span className="text-xs font-semibold text-[#6B6B6B] block mt-1">
                   Not logged
                 </span>
-                <span className="text-[10px] text-slate-500 block">
+                <span className="text-[10px] text-[#6B6B6B] block mt-0.5">
                   Target: {targets.waterMl || 3000} ml
                 </span>
               </>
@@ -152,43 +152,43 @@ export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({
       </div>
 
       {/* Balanced Qualitative Assessment */}
-      <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 md:p-5 mb-5 space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-          <Heart className="w-3.5 h-3.5 text-rose-400" />
+      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 md:p-5 mb-5 space-y-3 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-[#171717] flex items-center gap-1.5">
+          <Heart className="w-3.5 h-3.5 text-[#0B8062]" />
           <span>Balanced Assessment &amp; Food Variety</span>
         </h3>
 
-        <div className="space-y-2 text-xs text-slate-300 leading-relaxed">
+        <div className="space-y-2 text-xs text-[#171717] leading-relaxed">
           <p>
-            • <strong className="text-white">Meal Coverage:</strong> Recorded {dayMeals.length} meal(s) across the day.
+            • <strong className="font-semibold text-[#171717]">Meal Coverage:</strong> Recorded {dayMeals.length} meal(s) across the day.
             {dayMeals.some(m => m.foodItems.some(i => i.name.toLowerCase().includes('dal'))) && ' Great inclusion of traditional lentil soup (dal) supplying plant proteins and micronutrients.'}
           </p>
           <p>
-            • <strong className="text-white">Activity &amp; Movement:</strong> {hasActivity ? `Completed ${totalWorkoutMinutes} minutes of recorded activity.` : 'No structured workout was logged for this date.'} {loggedSteps !== undefined ? `Reported step count: ${loggedSteps.toLocaleString()} steps.` : 'Steps were not logged for this date.'}
+            • <strong className="font-semibold text-[#171717]">Activity &amp; Movement:</strong> {hasActivity ? `Completed ${totalWorkoutMinutes} minutes of recorded activity.` : 'No structured workout was logged for this date.'} {loggedSteps !== undefined ? `Reported step count: ${loggedSteps.toLocaleString()} steps.` : 'Steps were not logged for this date.'}
           </p>
           <p>
-            • <strong className="text-white">Hydration:</strong> {hasWater ? `Recorded ${totalWaterMl} ml of fluids.` : 'Hydration was not logged for this date.'}
+            • <strong className="font-semibold text-[#171717]">Hydration:</strong> {hasWater ? `Recorded ${totalWaterMl} ml of fluids.` : 'Hydration was not logged for this date.'}
           </p>
         </div>
       </div>
 
       {/* Practical Non-Punitive Suggestions for Tomorrow (Max 3) */}
-      <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 md:p-5 mb-5 space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 md:p-5 mb-5 space-y-3 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-[#171717] flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-[#0B8062]" />
           <span>Practical Priorities for Tomorrow</span>
         </h3>
-        <p className="text-[11px] text-slate-400">
+        <p className="text-[11px] text-[#6B6B6B]">
           Small, actionable habits without punitive scores or calorie restrictions:
         </p>
 
         <div className="space-y-2 pt-1">
           {suggestions.slice(0, 3).map((sug, idx) => (
-            <div key={idx} className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 flex items-start gap-2.5">
-              <span className="w-5 h-5 rounded-full bg-emerald-500/10 text-emerald-400 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+            <div key={idx} className="bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl p-3 flex items-start gap-2.5">
+              <span className="w-5 h-5 rounded-full bg-[#E4F6EF] text-[#0B8062] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
                 {idx + 1}
               </span>
-              <p className="text-xs text-slate-300 leading-normal">
+              <p className="text-xs text-[#171717] leading-normal">
                 {sug}
               </p>
             </div>
@@ -197,9 +197,9 @@ export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({
       </div>
 
       {/* Honest Boundary Disclaimer */}
-      <div className="bg-slate-950/80 border border-slate-800/80 rounded-2xl p-4 text-[11px] text-slate-400 space-y-1.5">
-        <div className="flex items-center gap-1.5 text-slate-300 font-semibold text-xs">
-          <Shield className="w-3.5 h-3.5 text-emerald-400" />
+      <div className="bg-[#F5F5F3] border border-[#EAEAE7] rounded-2xl p-4 text-[11px] text-[#6B6B6B] space-y-1.5">
+        <div className="flex items-center gap-1.5 text-[#171717] font-semibold text-xs">
+          <Shield className="w-3.5 h-3.5 text-[#0B8062]" />
           <span>Scientific Boundaries &amp; Integrity</span>
         </div>
         <p>

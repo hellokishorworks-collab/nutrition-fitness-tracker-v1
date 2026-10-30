@@ -96,6 +96,19 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
+      // Weight Logs Collection
+      match /weight_logs/{weightId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) 
+          && isValidId(weightId)
+          && request.resource.data.userId == userId
+          && request.resource.data.weightKg is number;
+        allow update: if isOwner(userId) 
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.weightKg is number;
+        allow delete: if isOwner(userId);
+      }
+
       // Daily Summaries
       match /daily_summaries/{summaryId} {
         allow read: if isOwner(userId);

@@ -1,11 +1,12 @@
 import React from 'react';
 import { PWAInstallButton } from './PWAInstallButton';
-import { Plus, User, Sparkles } from 'lucide-react';
+import { Plus, User, Sparkles, Camera } from 'lucide-react';
 
 interface TopBarProps {
   currentTab: string;
   onSelectTab: (tab: string) => void;
   onOpenAddFood: () => void;
+  onOpenScanFood?: () => void;
   isAuthenticated: boolean;
   onToggleAuth: () => void;
   userName?: string;
@@ -15,6 +16,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   currentTab,
   onSelectTab,
   onOpenAddFood,
+  onOpenScanFood,
   isAuthenticated,
   onToggleAuth,
   userName = 'Prashant',
@@ -26,17 +28,22 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             onClick={() => onSelectTab('today')}
-            className="flex items-center gap-2 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#19B58A] rounded-xl"
+            className="flex items-center gap-2 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B8062] rounded-xl"
             aria-label="Go to Today"
           >
-            <div className="w-8 h-8 rounded-lg bg-[#E4F6EF] flex items-center justify-center text-[#19B58A] font-bold text-sm select-none">
-              आ
+            <div className="w-8 h-8 rounded-lg bg-[#0B8062] flex items-center justify-center text-white font-semibold text-base select-none shadow-xs">
+              K
             </div>
             <div>
-              <span className="text-sm md:text-base font-semibold tracking-tight text-[#171717] group-hover:text-[#19B58A] transition leading-tight block">
-                Aahar &amp; Vyayam
-              </span>
-              <span className="text-[11px] text-[#777777] leading-none hidden sm:block">
+              <div className="flex items-baseline gap-1 leading-tight">
+                <span className="text-sm md:text-base font-semibold tracking-tight text-[#171717]">
+                  Kio
+                </span>
+                <span className="text-sm md:text-base font-normal tracking-tight text-[#6B6B6B]">
+                  Health
+                </span>
+              </div>
+              <span className="text-[11px] text-[#6B6B6B] leading-none hidden sm:block">
                 Namaste, {userName}
               </span>
             </div>
@@ -44,11 +51,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {/* Zone 2: Desktop Navigation Links */}
-        <nav className="hidden md:flex items-center gap-5 text-xs lg:text-sm font-medium text-[#777777]">
+        <nav className="hidden md:flex items-center gap-5 text-xs lg:text-sm font-medium text-[#6B6B6B]">
           <button
             onClick={() => onSelectTab('today')}
             className={`whitespace-nowrap transition py-1 hover:text-[#171717] ${
-              currentTab === 'today' ? 'text-[#19B58A] border-b-2 border-[#19B58A] font-semibold' : ''
+              currentTab === 'today' ? 'text-[#0B8062] border-b-2 border-[#0B8062] font-semibold' : ''
             }`}
           >
             Today
@@ -56,7 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             onClick={() => onSelectTab('diary')}
             className={`whitespace-nowrap transition py-1 hover:text-[#171717] ${
-              currentTab === 'diary' ? 'text-[#19B58A] border-b-2 border-[#19B58A] font-semibold' : ''
+              currentTab === 'diary' ? 'text-[#0B8062] border-b-2 border-[#0B8062] font-semibold' : ''
             }`}
           >
             Diary
@@ -64,7 +71,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             onClick={() => onSelectTab('water_activity')}
             className={`whitespace-nowrap transition py-1 hover:text-[#171717] ${
-              currentTab === 'water_activity' ? 'text-[#19B58A] border-b-2 border-[#19B58A] font-semibold' : ''
+              currentTab === 'water_activity' ? 'text-[#0B8062] border-b-2 border-[#0B8062] font-semibold' : ''
             }`}
           >
             Activity &amp; Hydration
@@ -72,7 +79,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             onClick={() => onSelectTab('reports')}
             className={`whitespace-nowrap transition py-1 hover:text-[#171717] ${
-              currentTab === 'reports' ? 'text-[#19B58A] border-b-2 border-[#19B58A] font-semibold' : ''
+              currentTab === 'reports' ? 'text-[#0B8062] border-b-2 border-[#0B8062] font-semibold' : ''
             }`}
           >
             Reports
@@ -80,7 +87,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             onClick={() => onSelectTab('saved_meals')}
             className={`whitespace-nowrap transition py-1 hover:text-[#171717] ${
-              currentTab === 'saved_meals' ? 'text-[#19B58A] border-b-2 border-[#19B58A] font-semibold' : ''
+              currentTab === 'saved_meals' ? 'text-[#0B8062] border-b-2 border-[#0B8062] font-semibold' : ''
             }`}
           >
             Saved Meals
@@ -91,14 +98,14 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           <PWAInstallButton variant="topbar" />
 
-          {/* Compact Add Food Action */}
+          {/* Primary Scan Food Button */}
           <button
-            onClick={onOpenAddFood}
-            aria-label="Log Food or Meal"
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#19B58A] hover:bg-[#159a75] rounded-xl active:scale-95 transition shadow-sm min-h-[40px] focus-visible:ring-2 focus-visible:ring-[#19B58A] focus-visible:outline-none cursor-pointer"
+            onClick={onOpenScanFood || onOpenAddFood}
+            aria-label="Scan food with camera"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B8062] hover:bg-[#096e54] rounded-xl active:scale-95 transition shadow-xs min-h-[40px] focus-visible:ring-2 focus-visible:ring-[#0B8062] focus-visible:outline-none cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span className="font-semibold">Log Food</span>
+            <Camera className="w-4 h-4" />
+            <span>Scan Food</span>
           </button>
 
           {/* Profile / Account Action */}

@@ -73,12 +73,26 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
+let activeGoogleSignInPromise: Promise<import('firebase/auth').UserCredential> | null = null;
+
 export async function loginWithGoogle() {
+  if (activeGoogleSignInPromise) {
+    return activeGoogleSignInPromise;
+  }
   try {
-    return await signInWithPopup(auth, googleProvider);
-  } catch (error) {
-    console.error('Google Sign-in failed:', error);
+    activeGoogleSignInPromise = signInWithPopup(auth, googleProvider);
+    const result = await activeGoogleSignInPromise;
+    return result;
+  } catch (error: any) {
+    const code = error?.code;
+    if (code === 'auth/cancelled-popup-request' || code === 'auth/popup-closed-by-user') {
+      console.info('Google Sign-in was cancelled or closed by user.');
+    } else {
+      console.error('Google Sign-in failed:', error);
+    }
     throw error;
+  } finally {
+    activeGoogleSignInPromise = null;
   }
 }
 

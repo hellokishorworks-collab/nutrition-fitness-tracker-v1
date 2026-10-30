@@ -10,12 +10,40 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { UserProfile, UserTargets, MealEntry, WaterLog, WorkoutEntry, SavedMealTemplate, WeightLog } from '../types';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { UserProfile, UserTargets, MealEntry, WaterLog, WorkoutEntry, SavedMealTemplate } from '../types';
 
 /**
  * Service to manage real persistent Firestore data scoped strictly by authenticated userId.
  */
+
+/**
+ * Recursively sanitizes any payload destined for Firestore by stripping keys with undefined values.
+ * Firestore throws an invalid-argument error if any property (including nested) is undefined.
+ */
+export function cleanForFirestore<T>(data: T): T {
+  if (data === null || data === undefined) {
+    return data;
+  }
+  if (Array.isArray(data)) {
+    return data
+      .filter((item) => item !== undefined)
+      .map((item) => cleanForFirestore(item)) as unknown as T;
+  }
+  if (typeof data === 'object') {
+    if (data instanceof Date) {
+      return data;
+    }
+    const result: Record<string, any> = {};
+    for (const [key, val] of Object.entries(data)) {
+      if (val !== undefined) {
+        result[key] = cleanForFirestore(val);
+      }
+    }
+    return result as T;
+  }
+  return data;
+}
 
 // User Profile Operations
 export async function fetchUserProfile(userId: string): Promise<UserProfile | null> {
@@ -34,11 +62,11 @@ export async function fetchUserProfile(userId: string): Promise<UserProfile | nu
 export async function saveUserProfile(userId: string, profile: UserProfile): Promise<void> {
   const path = `users/${userId}/profile/info`;
   try {
-    await setDoc(doc(db, 'users', userId, 'profile', 'info'), {
+    await setDoc(doc(db, 'users', userId, 'profile', 'info'), cleanForFirestore({
       ...profile,
       userId,
       updatedAt: new Date().toISOString(),
-    });
+    }));
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -61,11 +89,11 @@ export async function fetchUserTargets(userId: string): Promise<UserTargets | nu
 export async function saveUserTargets(userId: string, targets: UserTargets): Promise<void> {
   const path = `users/${userId}/targets/current`;
   try {
-    await setDoc(doc(db, 'users', userId, 'targets', 'current'), {
+    await setDoc(doc(db, 'users', userId, 'targets', 'current'), cleanForFirestore({
       ...targets,
       userId,
       updatedAt: new Date().toISOString(),
-    });
+    }));
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -98,10 +126,10 @@ export function subscribeFoodLogs(
 export async function addFoodLogToFirestore(userId: string, meal: MealEntry): Promise<void> {
   const path = `users/${userId}/food_logs/${meal.id}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'food_logs', meal.id), {
+    await setDoc(doc(db, 'users', userId, 'food_logs', meal.id), cleanForFirestore({
       ...meal,
       userId,
-    });
+    }));
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -110,10 +138,10 @@ export async function addFoodLogToFirestore(userId: string, meal: MealEntry): Pr
 export async function updateFoodLogInFirestore(userId: string, meal: MealEntry): Promise<void> {
   const path = `users/${userId}/food_logs/${meal.id}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'food_logs', meal.id), {
+    await setDoc(doc(db, 'users', userId, 'food_logs', meal.id), cleanForFirestore({
       ...meal,
       userId,
-    }, { merge: true });
+    }), { merge: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -153,10 +181,10 @@ export function subscribeWaterLogs(
 export async function addWaterLogToFirestore(userId: string, log: WaterLog): Promise<void> {
   const path = `users/${userId}/water_logs/${log.id}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'water_logs', log.id), {
+    await setDoc(doc(db, 'users', userId, 'water_logs', log.id), cleanForFirestore({
       ...log,
       userId,
-    });
+    }));
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -165,11 +193,11 @@ export async function addWaterLogToFirestore(userId: string, log: WaterLog): Pro
 export async function updateWaterLogInFirestore(userId: string, log: WaterLog): Promise<void> {
   const path = `users/${userId}/water_logs/${log.id}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'water_logs', log.id), {
+    await setDoc(doc(db, 'users', userId, 'water_logs', log.id), cleanForFirestore({
       ...log,
       userId,
       updatedAt: new Date().toISOString(),
-    }, { merge: true });
+    }), { merge: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -210,10 +238,10 @@ export function subscribeActivityLogs(
 export async function addActivityLogToFirestore(userId: string, workout: WorkoutEntry): Promise<void> {
   const path = `users/${userId}/activity_logs/${workout.id}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'activity_logs', workout.id), {
+    await setDoc(doc(db, 'users', userId, 'activity_logs', workout.id), cleanForFirestore({
       ...workout,
       userId,
-    });
+    }));
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -222,11 +250,11 @@ export async function addActivityLogToFirestore(userId: string, workout: Workout
 export async function updateActivityLogInFirestore(userId: string, workout: WorkoutEntry): Promise<void> {
   const path = `users/${userId}/activity_logs/${workout.id}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'activity_logs', workout.id), {
+    await setDoc(doc(db, 'users', userId, 'activity_logs', workout.id), cleanForFirestore({
       ...workout,
       userId,
       updatedAt: new Date().toISOString(),
-    }, { merge: true });
+    }), { merge: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -266,10 +294,10 @@ export function subscribeSavedMeals(
 export async function addSavedMealToFirestore(userId: string, template: SavedMealTemplate): Promise<void> {
   const path = `users/${userId}/saved_meals/${template.id}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'saved_meals', template.id), {
+    await setDoc(doc(db, 'users', userId, 'saved_meals', template.id), cleanForFirestore({
       ...template,
       userId,
-    });
+    }));
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -284,10 +312,69 @@ export async function deleteSavedMealFromFirestore(userId: string, templateId: s
   }
 }
 
+// Weight Logs Real-Time Subscription
+export function subscribeWeightLogs(
+  userId: string,
+  onUpdate: (logs: WeightLog[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = `users/${userId}/weight_logs`;
+  const colRef = collection(db, 'users', userId, 'weight_logs');
+  return onSnapshot(
+    colRef,
+    (snapshot) => {
+      const items: WeightLog[] = [];
+      snapshot.forEach((d) => items.push(d.data() as WeightLog));
+      // Sort newest first
+      items.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      onUpdate(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function addWeightLogToFirestore(userId: string, log: WeightLog): Promise<void> {
+  const path = `users/${userId}/weight_logs/${log.id}`;
+  try {
+    await setDoc(doc(db, 'users', userId, 'weight_logs', log.id), cleanForFirestore({
+      ...log,
+      userId,
+      updatedAt: new Date().toISOString(),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateWeightLogInFirestore(userId: string, log: WeightLog): Promise<void> {
+  const path = `users/${userId}/weight_logs/${log.id}`;
+  try {
+    await setDoc(doc(db, 'users', userId, 'weight_logs', log.id), cleanForFirestore({
+      ...log,
+      userId,
+      updatedAt: new Date().toISOString(),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteWeightLogFromFirestore(userId: string, logId: string): Promise<void> {
+  const path = `users/${userId}/weight_logs/${logId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'weight_logs', logId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 // Safe Account Purge
 export async function purgeAllUserDataFromFirestore(userId: string): Promise<void> {
   try {
-    const subcollections = ['food_logs', 'water_logs', 'activity_logs', 'saved_meals', 'daily_summaries'];
+    const subcollections = ['food_logs', 'water_logs', 'activity_logs', 'saved_meals', 'weight_logs', 'daily_summaries'];
     for (const sub of subcollections) {
       const snap = await getDocs(collection(db, 'users', userId, sub));
       const batch = writeBatch(db);

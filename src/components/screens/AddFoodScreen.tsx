@@ -33,6 +33,7 @@ interface AddFoodScreenProps {
   onOpenPhotoReview: (photoSrc: string) => void;
   onCancel: () => void;
   initialMealType?: MealType;
+  initialTab?: 'photo' | 'search' | 'text' | 'label';
 }
 
 export const AddFoodScreen: React.FC<AddFoodScreenProps> = ({
@@ -41,8 +42,9 @@ export const AddFoodScreen: React.FC<AddFoodScreenProps> = ({
   onOpenPhotoReview,
   onCancel,
   initialMealType = 'lunch',
+  initialTab = 'search',
 }) => {
-  const [activeTab, setActiveTab] = useState<'text' | 'search' | 'label' | 'photo'>('text');
+  const [activeTab, setActiveTab] = useState<'text' | 'search' | 'label' | 'photo'>(initialTab);
   const [mealType, setMealType] = useState<MealType>(initialMealType);
   const [mealTitle, setMealTitle] = useState('');
   const [naturalText, setNaturalText] = useState('');
@@ -62,12 +64,15 @@ export const AddFoodScreen: React.FC<AddFoodScreenProps> = ({
   const [compressionInfo, setCompressionInfo] = useState<string | null>(null);
   const [showDiscardModal, setShowDiscardModal] = useState<boolean>(false);
 
-  // Sync initialMealType if changed
+  // Sync initialMealType or initialTab if changed
   useEffect(() => {
     if (initialMealType) {
       setMealType(initialMealType);
     }
-  }, [initialMealType]);
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialMealType, initialTab]);
 
   // Keyboard navigation & Escape key support
   useEffect(() => {
@@ -154,10 +159,10 @@ export const AddFoodScreen: React.FC<AddFoodScreenProps> = ({
       unit: selectedDbEntry.defaultPortion,
       gramsEstimated: grams,
       calories: Math.round(selectedDbEntry.kcal * ratio),
-      protein: Math.round(selectedDbEntry.protein * ratio * 10) / 10,
-      carbs: Math.round(selectedDbEntry.carbs * ratio * 10) / 10,
-      fat: Math.round(selectedDbEntry.fat * ratio * 10) / 10,
-      fiber: Math.round(selectedDbEntry.fiber * ratio * 10) / 10,
+      protein: Math.round(selectedDbEntry.p * ratio * 10) / 10,
+      carbs: Math.round(selectedDbEntry.c * ratio * 10) / 10,
+      fat: Math.round(selectedDbEntry.f * ratio * 10) / 10,
+      fiber: Math.round(selectedDbEntry.fib * ratio * 10) / 10,
       confidence: isWeightMeasured ? 'high' : 'medium',
       source: isWeightMeasured ? 'measured' : 'verified_db',
     };
@@ -299,7 +304,7 @@ export const AddFoodScreen: React.FC<AddFoodScreenProps> = ({
       totalFat: totals.fat,
       totalFiber: totals.fiber,
       micronutrientsSummary: totals.micronutrients,
-      uncertaintyNotes: uncertaintyNotes.length > 0 ? uncertaintyNotes : undefined,
+      ...(uncertaintyNotes.length > 0 ? { uncertaintyNotes } : {}),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };

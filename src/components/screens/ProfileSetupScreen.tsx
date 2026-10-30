@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { UserProfile, MeasurementUnit } from '../../types';
-import { ShieldAlert, Check, Clock, Globe } from 'lucide-react';
+import { ShieldAlert, Check, Clock, Globe, Scale } from 'lucide-react';
 import { NEPAL_TIMEZONE } from '../../utils/nepalTime';
+import { BmiCalculator } from '../common/BmiCalculator';
 
 interface ProfileSetupScreenProps {
   initialProfile: UserProfile;
@@ -70,26 +71,26 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
   return (
     <div className="max-w-xl mx-auto px-4 py-6 pb-24">
       <div className="mb-6">
-        <h2 className="text-xl md:text-2xl font-bold text-white tracking-tight">
+        <h2 className="text-xl md:text-2xl font-bold text-[#171717] tracking-tight">
           Personal Profile &amp; Preferences
         </h2>
-        <p className="text-xs text-slate-400 mt-1">
-          Configure your units, timezone, and age-appropriate nutrition boundaries.
+        <p className="text-xs text-[#6B6B6B] mt-1">
+          Configure your units, timezone, and nutrition boundaries.
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Name & Basic Info */}
-        <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 md:p-5 space-y-4">
+        <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 md:p-5 space-y-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+            <label className="block text-xs font-semibold text-[#171717] mb-1.5">
               Display Name
             </label>
             <input
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+              className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3.5 py-2.5 text-sm text-[#171717] focus:outline-none focus:border-[#0B8062] focus:bg-white transition"
               placeholder="Your name"
               required
             />
@@ -97,7 +98,7 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              <label className="block text-xs font-semibold text-[#171717] mb-1.5">
                 Age
               </label>
               <input
@@ -106,21 +107,21 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
                 max="105"
                 value={age}
                 onChange={(e) => handleAgeChange(Number(e.target.value))}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 tabular-nums"
+                className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3.5 py-2.5 text-sm text-[#171717] focus:outline-none focus:border-[#0B8062] focus:bg-white transition tabular-nums"
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              <label className="block text-xs font-semibold text-[#171717] mb-1.5">
                 Measurement Units
               </label>
-              <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              <div className="grid grid-cols-2 gap-1 bg-[#F5F5F3] p-1 rounded-xl border border-[#EAEAE7]">
                 <button
                   type="button"
                   onClick={() => setUnits('metric')}
-                  className={`py-1.5 text-xs font-semibold rounded-lg transition ${
-                    units === 'metric' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+                  className={`py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                    units === 'metric' ? 'bg-white text-[#171717] shadow-xs' : 'text-[#6B6B6B] hover:text-[#171717]'
                   }`}
                 >
                   Metric
@@ -128,8 +129,8 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setUnits('imperial')}
-                  className={`py-1.5 text-xs font-semibold rounded-lg transition ${
-                    units === 'imperial' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+                  className={`py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                    units === 'imperial' ? 'bg-white text-[#171717] shadow-xs' : 'text-[#6B6B6B] hover:text-[#171717]'
                   }`}
                 >
                   Imperial
@@ -140,10 +141,10 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
 
           {/* Under-18 Safe Habit Policy */}
           {isUnder18 && (
-            <div className="bg-amber-950/40 border border-amber-800/60 rounded-xl p-3.5 flex items-start gap-3">
-              <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-              <div className="text-xs text-amber-200/90 leading-relaxed">
-                <strong className="text-amber-300 block mb-0.5">Youth &amp; Adolescent Health Shield:</strong>
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 flex items-start gap-3">
+              <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="text-xs text-amber-900 leading-relaxed">
+                <strong className="text-amber-950 block mb-0.5">Youth &amp; Adolescent Health Shield:</strong>
                 For users under 18, this app does not prescribe calorie deficits, restrictive diets, or weight-loss targets. The focus is exclusively on balanced nutrition, regular nourishing meals, hydration, and enjoyable movement.
               </div>
             </div>
@@ -151,28 +152,28 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
         </div>
 
         {/* Location & Timezone (Nepal first) */}
-        <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 md:p-5 space-y-4">
-          <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-            <Globe className="w-3.5 h-3.5 text-emerald-400" />
+        <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 md:p-5 space-y-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+          <h3 className="text-xs font-semibold text-[#171717] uppercase tracking-wider flex items-center gap-1.5">
+            <Globe className="w-3.5 h-3.5 text-[#0B8062]" />
             <span>Location &amp; Timezone</span>
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Country</label>
+              <label className="block text-xs text-[#6B6B6B] mb-1">Country</label>
               <input
                 type="text"
                 value={country}
                 onChange={(e) => setCountry(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3.5 py-2 text-sm text-[#171717] focus:outline-none focus:border-[#0B8062] focus:bg-white transition"
               />
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Default Time Zone</label>
+              <label className="block text-xs text-[#6B6B6B] mb-1">Default Time Zone</label>
               <select
                 value={timezone}
                 onChange={(e) => setTimezone(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3 py-2 text-sm text-[#171717] focus:outline-none focus:border-[#0B8062] focus:bg-white transition"
               >
                 <option value="Asia/Kathmandu">Nepal (UTC+05:45) - Kathmandu</option>
                 <option value="Asia/Kolkata">India (UTC+05:30) - IST</option>
@@ -185,11 +186,11 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
         </div>
 
         {/* Dietary Preferences */}
-        <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 md:p-5 space-y-3">
-          <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+        <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 md:p-5 space-y-3 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+          <h3 className="text-xs font-semibold text-[#171717] uppercase tracking-wider">
             Food Preferences
           </h3>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[#6B6B6B]">
             Select dietary styles you frequently consume so portions and suggestions fit your cuisine:
           </p>
           <div className="flex flex-wrap gap-2 pt-1">
@@ -200,10 +201,10 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
                   type="button"
                   key={opt}
                   onClick={() => handleToggleDiet(opt)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                     active
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-950 border border-slate-800 text-slate-400 hover:text-slate-200'
+                      ? 'bg-[#0B8062] text-white shadow-xs'
+                      : 'bg-[#F5F5F3] border border-[#EAEAE7] text-[#6B6B6B] hover:text-[#171717]'
                   }`}
                 >
                   {active && <Check className="w-3.5 h-3.5" />}
@@ -215,8 +216,8 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
         </div>
 
         {/* Activity Level & Optional Body Measurements */}
-        <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 md:p-5 space-y-4">
-          <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+        <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 md:p-5 space-y-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+          <h3 className="text-xs font-semibold text-[#171717] uppercase tracking-wider">
             Activity Level
           </h3>
           <div className="grid grid-cols-2 gap-2">
@@ -230,10 +231,10 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
                 type="button"
                 key={lvl.id}
                 onClick={() => setActivityLevel(lvl.id as UserProfile['activityLevel'])}
-                className={`py-2 px-3 text-left rounded-xl text-xs font-medium border transition ${
+                className={`py-2 px-3 text-left rounded-xl text-xs font-medium border transition cursor-pointer ${
                   activityLevel === lvl.id
-                    ? 'border-emerald-500 bg-emerald-950/40 text-emerald-300'
-                    : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700'
+                    ? 'border-[#0B8062] bg-[#E4F6EF] text-[#0B8062]'
+                    : 'border-[#EAEAE7] bg-[#F5F5F3] text-[#6B6B6B] hover:border-[#0B8062]/40'
                 }`}
               >
                 {lvl.label}
@@ -241,38 +242,52 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
             ))}
           </div>
 
-          <div className="pt-2 border-t border-slate-800/80">
-            <span className="block text-xs font-semibold text-slate-300 mb-1">
+          <div className="pt-2 border-t border-[#EAEAE7]">
+            <span className="block text-xs font-semibold text-[#171717] mb-1">
               Optional Body Measurements
             </span>
-            <p className="text-[11px] text-slate-400 mb-2">
+            <p className="text-[11px] text-[#6B6B6B] mb-2">
               Only needed if you wish to monitor personal weight or calculate basal estimates:
             </p>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">
+                <label className="block text-[11px] text-[#6B6B6B] mb-1">
                   Height ({units === 'metric' ? 'cm' : 'inches'})
                 </label>
                 <input
                   type="number"
                   value={heightCm}
                   onChange={(e) => setHeightCm(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white tabular-nums"
+                  className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3 py-2 text-xs text-[#171717] focus:outline-none focus:border-[#0B8062] focus:bg-white transition tabular-nums"
                   placeholder={units === 'metric' ? '175' : '69'}
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">
+                <label className="block text-[11px] text-[#6B6B6B] mb-1">
                   Weight ({units === 'metric' ? 'kg' : 'lbs'})
                 </label>
                 <input
                   type="number"
                   value={weightKg}
                   onChange={(e) => setWeightKg(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white tabular-nums"
+                  className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3 py-2 text-xs text-[#171717] focus:outline-none focus:border-[#0B8062] focus:bg-white transition tabular-nums"
                   placeholder={units === 'metric' ? '70' : '154'}
                 />
               </div>
+            </div>
+
+            {/* Embedded Live BMI Calculator & Visual Meter */}
+            <div className="pt-3">
+              <BmiCalculator
+                initialHeightCm={Number(heightCm) || 175}
+                initialWeightKg={Number(weightKg) || 70}
+                units={units}
+                onSaveToProfile={(wKg, hCm) => {
+                  setWeightKg(String(wKg));
+                  setHeightCm(String(hCm));
+                }}
+                title="Profile Body Mass Index (BMI)"
+              />
             </div>
           </div>
         </div>
@@ -283,14 +298,14 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
             <button
               type="button"
               onClick={onCancel}
-              className="w-1/3 py-3 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 font-medium text-xs hover:bg-slate-800 transition min-h-[44px]"
+              className="w-1/3 py-3 rounded-xl bg-white border border-[#EAEAE7] text-[#6B6B6B] font-medium text-xs hover:text-[#171717] transition cursor-pointer min-h-[44px]"
             >
               Cancel
             </button>
           )}
           <button
             type="submit"
-            className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs active:scale-[0.98] transition shadow-md min-h-[44px]"
+            className="flex-1 py-3 rounded-xl bg-[#0B8062] hover:bg-[#096e54] text-white font-semibold text-xs active:scale-[0.98] transition shadow-xs cursor-pointer min-h-[44px]"
           >
             Save Profile &amp; Preferences
           </button>

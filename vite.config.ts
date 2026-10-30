@@ -4,9 +4,78 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+function suppressHmrPlugin(): import('vite').Plugin {
+  return {
+    name: 'suppress-hmr-plugin',
+    transformIndexHtml: {
+      order: 'pre',
+      handler() {
+        return [
+          {
+            tag: 'script',
+            injectTo: 'head-prepend',
+            children: `(function() {
+  if (typeof window === 'undefined') return;
+  const OrigWebSocket = window.WebSocket;
+  if (OrigWebSocket) {
+    function HmrWebSocket(url, protocols) {
+      const isHmr = protocols === 'vite-hmr' || (Array.isArray(protocols) && protocols.includes('vite-hmr'));
+      if (isHmr) {
+        const target = new EventTarget();
+        target.url = url;
+        target.protocols = protocols;
+        target.readyState = 1;
+        target.OPEN = 1;
+        target.CONNECTING = 0;
+        target.CLOSING = 2;
+        target.CLOSED = 3;
+        target.send = function() {};
+        target.close = function() {
+          target.readyState = 3;
+          target.dispatchEvent(new Event('close'));
+        };
+        setTimeout(function() {
+          target.dispatchEvent(new Event('open'));
+        }, 0);
+        return target;
+      }
+      return new OrigWebSocket(url, protocols);
+    }
+    HmrWebSocket.prototype = OrigWebSocket.prototype;
+    HmrWebSocket.CONNECTING = OrigWebSocket.CONNECTING;
+    HmrWebSocket.OPEN = OrigWebSocket.OPEN;
+    HmrWebSocket.CLOSING = OrigWebSocket.CLOSING;
+    HmrWebSocket.CLOSED = OrigWebSocket.CLOSED;
+    window.WebSocket = HmrWebSocket;
+  }
+  const origError = console.error;
+  console.error = function() {
+    const first = arguments[0];
+    if (typeof first === 'string' && first.includes('[vite]') && (first.includes('WebSocket') || first.includes('websocket'))) {
+      return;
+    }
+    if (first instanceof Error && first.message && first.message.includes('WebSocket closed without opened')) {
+      return;
+    }
+    return origError.apply(console, arguments);
+  };
+  window.addEventListener('unhandledrejection', function(event) {
+    if (event && event.reason && typeof event.reason.message === 'string' && event.reason.message.includes('WebSocket closed without opened')) {
+      event.preventDefault();
+    }
+  });
+})();`,
+          },
+        ];
+      },
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
     plugins: [
+      suppressHmrPlugin(),
       react(),
       tailwindcss(),
       VitePWA({
@@ -14,11 +83,11 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'apple-touch-icon.png', 'favicon.png'],
         manifest: {
           id: '/',
-          name: 'Aahar & Vyayam - Personal Nutrition & Fitness Tracker',
-          short_name: 'AaharVyayam',
-          description: 'Private, mobile-first personal nutrition and fitness tracking PWA with meal analysis, water, workout logging, and health summaries.',
-          theme_color: '#0f172a',
-          background_color: '#0f172a',
+          name: 'Kio Health',
+          short_name: 'Kio',
+          description: 'Understand your habits. Improve your health.',
+          theme_color: '#F5F5F3',
+          background_color: '#F5F5F3',
           display: 'standalone',
           orientation: 'portrait-primary',
           start_url: '/',
@@ -51,6 +120,8 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cacheId: 'kio-health-v2',
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {
@@ -91,7 +162,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {
