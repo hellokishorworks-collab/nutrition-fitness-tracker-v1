@@ -1,20 +1,16 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import {
   Camera,
   X,
   Info,
   Image as ImageIcon,
-  Check,
   RefreshCw,
   AlertTriangle,
-  Sparkles,
-  ChevronRight,
-  Sun,
-  Maximize2,
   Mic,
 } from 'lucide-react';
 import { MealType } from '../../types';
 import { optimizeFoodImage } from '../../utils/imageOptimizer';
+import { SAMPLE_MEAL_PHOTOS } from '../../data/sampleMeals';
 
 interface ScanFoodModalProps {
   isOpen: boolean;
@@ -24,6 +20,10 @@ interface ScanFoodModalProps {
   onSwitchToVoice?: () => void;
 }
 
+/**
+ * Native HTML <dialog> camera-first capture sheet.
+ * Honest framing (no fake live camera feed), instant Esc & backdrop light-dismiss.
+ */
 export const ScanFoodModal: React.FC<ScanFoodModalProps> = ({
   isOpen,
   onClose,
@@ -36,17 +36,69 @@ export const ScanFoodModal: React.FC<ScanFoodModalProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Hidden inputs for camera capture & photo library
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const titleId = useId();
+  const defaultSample = SAMPLE_MEAL_PHOTOS[0];
 
   useEffect(() => {
-    if (defaultMealType) {
-      setMealType(defaultMealType);
-    }
+    if (defaultMealType) setMealType(defaultMealType);
   }, [defaultMealType]);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (isOpen && !dialog.open) {
+      dialog.returnValue = '';
+      dialog.showModal();
+    } else if (!isOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const handleClose = () => {
+      dialog.returnValue = '';
+      if (isOpen) onClose();
+    };
+    dialog.addEventListener('close', handleClose);
+
+    let cleanupPointer: (() => void) | undefined;
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const isOutside = (e: PointerEvent) => {
+        const rect = dialog.getBoundingClientRect();
+        return (
+          e.clientX < rect.left ||
+          e.clientX > rect.right ||
+          e.clientY < rect.top ||
+          e.clientY > rect.bottom
+        );
+      };
+      let pressedOutside = false;
+      const onDown = (e: PointerEvent) => {
+        pressedOutside = isOutside(e);
+      };
+      const onUp = (e: PointerEvent) => {
+        if (pressedOutside && isOutside(e) && dialog.open) dialog.close();
+        pressedOutside = false;
+      };
+      dialog.addEventListener('pointerdown', onDown);
+      dialog.addEventListener('pointerup', onUp);
+      cleanupPointer = () => {
+        dialog.removeEventListener('pointerdown', onDown);
+        dialog.removeEventListener('pointerup', onUp);
+      };
+    }
+
+    return () => {
+      dialog.removeEventListener('close', handleClose);
+      cleanupPointer?.();
+    };
+  }, [isOpen, onClose]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -54,223 +106,178 @@ export const ScanFoodModal: React.FC<ScanFoodModalProps> = ({
 
     setIsProcessing(true);
     setError(null);
-
     try {
       const optimized = await optimizeFoodImage(file, 1280, 0.82);
       onPhotoSelected(optimized.dataUrl, mealType);
       onClose();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Scan photo error:', err);
-      setError(err.message || 'Unable to optimize selected photo.');
+      setError(err instanceof Error ? err.message : 'Unable to prepare selected photo.');
     } finally {
       setIsProcessing(false);
       e.target.value = '';
     }
   };
 
-  const handleSelectSample = (sampleUrl: string) => {
-    onPhotoSelected(sampleUrl, mealType);
+  const handleSelectSample = (samplePath: string) => {
+    onPhotoSelected(samplePath, mealType);
     onClose();
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-5 animate-fade-in"
+    <dialog
+      ref={dialogRef}
+      {...({ closedby: 'any' } as Record<string, string>)}
+      aria-labelledby={titleId}
+      className="m-auto w-[calc(100%-1.5rem)] max-w-sm rounded-3xl bg-card border border-line p-0 shadow-2xl text-ink overflow-hidden"
     >
-      <div className="w-full max-w-sm bg-[#171717] rounded-3xl overflow-hidden shadow-2xl border border-white/10 flex flex-col max-h-[95vh]">
-        {/* Top Header Bar */}
-        <div className="flex items-center justify-between px-4 py-3 bg-black/40">
+      {/* Header */}
+      <div className="flex items-center justify-between px-5 py-4 border-b border-line">
+        <div>
+          <h2 id={titleId} className="font-serif-display text-base font-bold text-ink">
+            Scan a Meal
+          </h2>
+          <p className="text-[11px] text-ink-muted">Photos are analyzed in memory and never stored.</p>
+        </div>
+        <div className="flex items-center gap-1">
           <button
+            type="button"
+            onClick={() => setShowGuide((prev) => !prev)}
+            aria-expanded={showGuide}
+            aria-label="Photo tips"
+            className={`w-9 h-9 rounded-xl flex items-center justify-center transition cursor-pointer ${
+              showGuide ? 'bg-accent-soft text-accent-text' : 'text-ink-muted hover:text-ink hover:bg-subtle'
+            }`}
+          >
+            <Info className="w-4 h-4 stroke-[1.85]" />
+          </button>
+          <button
+            type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer"
             aria-label="Close scanner"
+            className="w-9 h-9 rounded-xl text-ink-muted hover:text-ink hover:bg-subtle flex items-center justify-center transition cursor-pointer"
           >
-            <X className="w-5 h-5" />
-          </button>
-
-          {/* Meal Type Capsule */}
-          <div className="flex items-center bg-white/10 rounded-full p-0.5">
-            {(['breakfast', 'lunch', 'dinner', 'snack'] as MealType[]).map((t) => (
-              <button
-                key={t}
-                onClick={() => setMealType(t)}
-                className={`px-2.5 py-1 text-[11px] font-semibold rounded-full capitalize transition cursor-pointer ${
-                  mealType === t ? 'bg-[#0B8062] text-white shadow-xs' : 'text-white/60 hover:text-white'
-                }`}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-
-          <button
-            onClick={() => setShowGuide(!showGuide)}
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer"
-            aria-label="Scanning tips"
-          >
-            <Info className="w-4 h-4" />
+            <X className="w-4 h-4 stroke-[2]" />
           </button>
         </div>
-
-        {/* Camera Viewfinder Area */}
-        <div className="relative flex-1 min-h-[320px] bg-neutral-900 flex flex-col items-center justify-center overflow-hidden">
-          {/* Subtle background preview graphic */}
-          <div className="absolute inset-0 opacity-40 bg-cover bg-center" style={{ backgroundImage: `url('/src/assets/images/dal_bhat_thali_1791957181433.jpg')` }} />
-          <div className="absolute inset-0 bg-black/40" />
-
-          {/* Viewfinder Target Framing Brackets (matches reference UI) */}
-          <div className="relative w-64 h-64 z-10 pointer-events-none flex items-center justify-center">
-            {/* Top-Left */}
-            <div className="absolute top-0 left-0 w-10 h-10 border-t-3 border-l-3 border-white rounded-tl-2xl shadow-sm" />
-            {/* Top-Right */}
-            <div className="absolute top-0 right-0 w-10 h-10 border-t-3 border-r-3 border-white rounded-tr-2xl shadow-sm" />
-            {/* Bottom-Left */}
-            <div className="absolute bottom-0 left-0 w-10 h-10 border-b-3 border-l-3 border-white rounded-bl-2xl shadow-sm" />
-            {/* Bottom-Right */}
-            <div className="absolute bottom-0 right-0 w-10 h-10 border-b-3 border-r-3 border-white rounded-br-2xl shadow-sm" />
-
-            {/* Central Focal Aim */}
-            <div className="text-center px-4">
-              <Camera className="w-8 h-8 text-white/70 mx-auto mb-2 animate-pulse" />
-              <p className="text-xs text-white/90 font-medium drop-shadow-md">
-                Align plate inside the frame
-              </p>
-              <span className="text-[10px] text-white/60 block mt-0.5">
-                Nepali &amp; global food AI detection
-              </span>
-            </div>
-          </div>
-
-          {/* Processing Spinner Overlay */}
-          {isProcessing && (
-            <div className="absolute inset-0 z-20 bg-black/75 backdrop-blur-xs flex flex-col items-center justify-center text-center p-4">
-              <RefreshCw className="w-8 h-8 text-[#0B8062] animate-spin mb-3" />
-              <p className="text-sm font-semibold text-white">Preparing photograph...</p>
-              <p className="text-xs text-white/60 mt-1">Calibrating resolution for Gemini AI</p>
-            </div>
-          )}
-
-          {/* Tips Overlay if toggled */}
-          {showGuide && (
-            <div className="absolute inset-x-3 bottom-3 z-20 bg-white text-[#171717] rounded-2xl p-4 shadow-xl border border-white/20 animate-fade-in text-left">
-              <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-[#EAEAE7]">
-                <h5 className="text-xs font-bold text-[#171717] uppercase tracking-wider">
-                  Ready to Scan Your Meal?
-                </h5>
-                <button
-                  onClick={() => setShowGuide(false)}
-                  className="text-xs text-[#6B6B6B] hover:text-[#171717]"
-                >
-                  Close
-                </button>
-              </div>
-              <ul className="text-xs space-y-1.5 text-[#6B6B6B]">
-                <li className="flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#0B8062]" />
-                  <span>Center the meal within the viewfinder.</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#0B8062]" />
-                  <span>Ensure good, even lighting conditions.</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#0B8062]" />
-                  <span>Keep food items visible and unobstructed.</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#0B8062]" />
-                  <span>Include all side dishes, dal, and pickles.</span>
-                </li>
-              </ul>
-            </div>
-          )}
-        </div>
-
-        {/* Error notification if any */}
-        {error && (
-          <div className="px-4 py-2 bg-red-950/80 border-t border-red-800 text-red-200 text-xs flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
-            <span className="truncate">{error}</span>
-          </div>
-        )}
-
-        {/* Shutter & Controls Bottom Bar (matches reference screen 3) */}
-        <div className="bg-black/90 px-6 py-5 flex items-center justify-between border-t border-white/10">
-          {/* Gallery Picker Button */}
-          <button
-            onClick={() => galleryInputRef.current?.click()}
-            className="flex flex-col items-center gap-1 text-white/80 hover:text-white transition cursor-pointer"
-            aria-label="Select photo from library"
-          >
-            <div className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition">
-              <ImageIcon className="w-5 h-5" />
-            </div>
-            <span className="text-[10px] text-white/60">Gallery</span>
-          </button>
-
-          {/* Primary Shutter Button */}
-          <button
-            onClick={() => cameraInputRef.current?.click()}
-            className="w-18 h-18 rounded-full border-4 border-white/80 p-1 flex items-center justify-center active:scale-95 transition cursor-pointer shadow-lg hover:border-white"
-            aria-label="Capture photo"
-          >
-            <div className="w-full h-full rounded-full bg-white hover:bg-neutral-100 transition shadow-inner" />
-          </button>
-
-          {/* Quick Demo Sample Picker */}
-          <button
-            onClick={() => handleSelectSample('/src/assets/images/dal_bhat_thali_1791957181433.jpg')}
-            className="flex flex-col items-center gap-1 text-white/80 hover:text-white transition cursor-pointer"
-            aria-label="Try with sample meal"
-          >
-            <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-white/30 hover:border-white transition">
-              <img
-                src="/src/assets/images/dal_bhat_thali_1791957181433.jpg"
-                alt="Sample Dal Bhat"
-                className="w-full h-full object-cover"
-              />
-            </div>
-            <span className="text-[10px] text-white/60">Sample</span>
-          </button>
-        </div>
-
-        {/* Voice Alternative Action */}
-        {onSwitchToVoice && (
-          <div className="px-4 pb-3 pt-1 text-center bg-black/60 border-t border-white/5">
-            <button
-              onClick={() => {
-                onClose();
-                onSwitchToVoice();
-              }}
-              className="inline-flex items-center gap-1.5 text-xs text-white/70 hover:text-white transition cursor-pointer"
-            >
-              <Mic className="w-3.5 h-3.5 text-[#0B8062]" />
-              <span>Or speak your meal: <strong className="text-white underline font-medium">Voice Entry</strong></span>
-            </button>
-          </div>
-        )}
-
-        {/* Hidden Native File Inputs */}
-        <input
-          ref={cameraInputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={handleFileChange}
-          className="hidden"
-          aria-label="Capture photo with camera"
-        />
-        <input
-          ref={galleryInputRef}
-          type="file"
-          accept="image/*"
-          onChange={handleFileChange}
-          className="hidden"
-          aria-label="Choose photo from library"
-        />
       </div>
-    </div>
+
+      <div className="p-4 space-y-4">
+        {/* Meal Type Selector */}
+        <div className="grid grid-cols-4 gap-1 p-1 bg-subtle rounded-xl border border-line">
+          {(['breakfast', 'lunch', 'dinner', 'snack'] as MealType[]).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setMealType(t)}
+              aria-pressed={mealType === t}
+              className={`py-1.5 text-xs font-semibold rounded-lg capitalize transition cursor-pointer ${
+                mealType === t ? 'bg-card text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+
+        {/* Optional Tips */}
+        {showGuide && (
+          <div className="bg-subtle border border-line rounded-xl p-3 text-xs text-ink-muted space-y-1 animate-fade-in">
+            <p className="font-semibold text-ink text-[11px]">For the cleanest estimate:</p>
+            <p>• Shoot from above in even light with bowls separated.</p>
+            <p>• You can edit portions, grams, and cooking oil before saving.</p>
+          </div>
+        )}
+
+        {error && (
+          <div className="p-3 bg-danger-soft border border-line rounded-xl text-xs text-danger-text flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {isProcessing ? (
+          <div className="py-8 text-center space-y-2">
+            <RefreshCw className="w-6 h-6 text-accent-text animate-spin mx-auto" />
+            <p className="text-xs font-semibold text-ink">Optimizing photo...</p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => cameraInputRef.current?.click()}
+              className="w-full flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-full kio-cta-primary font-semibold text-sm min-h-[48px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <Camera className="w-5 h-5 stroke-[2]" />
+              <span>Take Photo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => galleryInputRef.current?.click()}
+              className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-full bg-subtle hover:bg-elevated border border-line text-ink font-semibold text-xs transition min-h-[44px] cursor-pointer"
+            >
+              <ImageIcon className="w-4 h-4 text-ink-muted stroke-[1.85]" />
+              <span>Choose from Photo Library</span>
+            </button>
+
+            {/* Sample Plate Tryout */}
+            <div className="pt-2.5 border-t border-line flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => handleSelectSample(defaultSample.serverPath)}
+                className="flex items-center gap-2.5 text-left hover:bg-subtle px-2 py-1.5 rounded-xl transition cursor-pointer flex-1 min-w-0"
+              >
+                <img
+                  src={defaultSample.previewUrl}
+                  alt={defaultSample.title}
+                  className="w-9 h-9 rounded-lg object-cover border border-line shrink-0"
+                />
+                <span className="min-w-0">
+                  <span className="text-xs font-semibold text-ink block truncate">
+                    Try Sample Plate
+                  </span>
+                  <span className="text-[11px] text-ink-muted block truncate">
+                    Dal Bhat Thali
+                  </span>
+                </span>
+              </button>
+
+              {onSwitchToVoice && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onSwitchToVoice();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-subtle hover:bg-elevated text-xs font-semibold text-ink transition cursor-pointer shrink-0"
+                >
+                  <Mic className="w-3.5 h-3.5 text-accent-text" />
+                  <span>Speak</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleFileChange}
+        className="hidden"
+        aria-label="Capture photo with camera"
+      />
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileChange}
+        className="hidden"
+        aria-label="Choose photo from library"
+      />
+    </dialog>
   );
 };

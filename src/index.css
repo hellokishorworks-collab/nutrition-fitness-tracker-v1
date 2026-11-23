@@ -1,67 +1,486 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Figtree", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Lora", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Semantic Color Tokens — Warm Botanical Ivory (Light) / Deep Forest Green (Dark) */
+  --color-app: var(--bg-app);
+  --color-card: var(--bg-card);
+  --color-subtle: var(--bg-subtle);
+  --color-elevated: var(--bg-elevated);
+
+  --color-ink: var(--text-primary);
+  --color-ink-muted: var(--text-secondary);
+  --color-line: var(--border-color);
+
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-text: var(--warn-text);
+  --color-warn-line: var(--warn-line);
+
+  --color-danger: var(--danger-primary);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-text: var(--danger-text);
+}
+
 :root {
-  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  color-scheme: light;
-  --bg-app: #F5F5F3;
-  --bg-card: #FFFFFF;
-  --text-primary: #171717;
-  --text-secondary: #777777;
-  --text-muted: #999999;
-  --border-color: #EAEAE7;
-  --accent-green: #19B58A;
-  --accent-green-soft: #E4F6EF;
+  /* Base color-scheme stays 'light dark' so CSS follows OS automatically when JS is absent */
+  color-scheme: light dark;
+
+  /* Raw Light / Dark Palette Pairs */
+  --bg-app-light: #FFFCFA;
+  --bg-app-dark: #0C1512;
+  --bg-card-light: #FFFFFF;
+  --bg-card-dark: #13211C;
+  --bg-subtle-light: #F7F7F6;
+  --bg-subtle-dark: #192A24;
+  --bg-elevated-light: #EFECE7;
+  --bg-elevated-dark: #20362E;
+
+  --text-primary-light: #14243A;
+  --text-primary-dark: #F2F7F4;
+  --text-secondary-light: #526078;
+  --text-secondary-dark: #98B0A6;
+  --border-color-light: #EAE9E8;
+  --border-color-dark: #233A31;
+
+  /* Brand Identity: Primary #079E7D, Deep #087D65, Secondary #18B88D, Dark #075E4D, Mint #DCEFE3 */
+  --accent-primary-light: #079E7D;
+  --accent-primary-dark: #12AE8A;
+  --accent-hover-light: #087D65;
+  --accent-hover-dark: #18B88D;
+  --accent-soft-light: #DCEFE3;
+  --accent-soft-dark: #133127;
+  --accent-text-light: #075E4D;
+  --accent-text-dark: #4CD6AA;
+  --accent-gradient-start-light: #079E7D;
+  --accent-gradient-start-dark: #10A986;
+  --accent-gradient-end-light: #18B88D;
+  --accent-gradient-end-dark: #087D65;
+
+  /* Healthy Tip Botanical Banner */
+  --tip-bg-start-light: #EDF6E5;
+  --tip-bg-start-dark: #152820;
+  --tip-bg-end-light: #DFF0D8;
+  --tip-bg-end-dark: #1C352A;
+  --tip-border-light: #CFE7C5;
+  --tip-border-dark: #284739;
+
+  /* Nutrition & Hydration Semantic Palette */
+  --macro-protein-light: #349FF0;
+  --macro-protein-dark: #54B3F8;
+  --macro-carbs-light: #FFA20D;
+  --macro-carbs-dark: #FFB53D;
+  --macro-fat-light: #FF6464;
+  --macro-fat-dark: #FF7F7F;
+  --macro-fiber-light: #10B981;
+  --macro-fiber-dark: #34D399;
+  --hydration-blue-light: #168EEB;
+  --hydration-blue-dark: #4CB0F8;
+  --hydration-soft-light: #E6F4FE;
+  --hydration-soft-dark: #12293A;
+  --track-bg-light: #ECECE9;
+  --track-bg-dark: #1D322B;
+
+  /* Non-punitive Amber Notice (Over-target, Youth Shield, Estimates) */
+  --warn-soft-light: #FEF8E7;
+  --warn-soft-dark: #2B2212;
+  --warn-text-light: #92550A;
+  --warn-text-dark: #F8C46C;
+  --warn-line-light: #F3DFAD;
+  --warn-line-dark: #4B391C;
+
+  /* Destructive Semantic Red */
+  --danger-primary-light: #C82828;
+  --danger-primary-dark: #EF4444;
+  --danger-soft-light: #FEF2F2;
+  --danger-soft-dark: #31171B;
+  --danger-text-light: #B42318;
+  --danger-text-dark: #FCA5A5;
+
+  /* Resolved Defaults (Light Mode Fallback for browsers without light-dark()) */
+  --bg-app: var(--bg-app-light);
+  --bg-card: var(--bg-card-light);
+  --bg-subtle: var(--bg-subtle-light);
+  --bg-elevated: var(--bg-elevated-light);
+  --text-primary: var(--text-primary-light);
+  --text-secondary: var(--text-secondary-light);
+  --border-color: var(--border-color-light);
+
+  --accent-primary: var(--accent-primary-light);
+  --accent-hover: var(--accent-hover-light);
+  --accent-soft: var(--accent-soft-light);
+  --accent-text: var(--accent-text-light);
+  --accent-gradient-start: var(--accent-gradient-start-light);
+  --accent-gradient-end: var(--accent-gradient-end-light);
+
+  --tip-bg-start: var(--tip-bg-start-light);
+  --tip-bg-end: var(--tip-bg-end-light);
+  --tip-border: var(--tip-border-light);
+
+  --macro-protein: var(--macro-protein-light);
+  --macro-carbs: var(--macro-carbs-light);
+  --macro-fat: var(--macro-fat-light);
+  --macro-fiber: var(--macro-fiber-light);
+  --hydration-blue: var(--hydration-blue-light);
+  --hydration-soft: var(--hydration-soft-light);
+  --track-bg: var(--track-bg-light);
+
+  --warn-soft: var(--warn-soft-light);
+  --warn-text: var(--warn-text-light);
+  --warn-line: var(--warn-line-light);
+
+  --danger-primary: var(--danger-primary-light);
+  --danger-soft: var(--danger-soft-light);
+  --danger-text: var(--danger-text-light);
+
+  /* Soft Layered Shadows (never wrapped in light-dark() — valid CSS shadow tokens) */
+  --shadow-card: 0 8px 28px -8px rgba(20, 36, 58, 0.07), 0 1px 3px rgba(20, 36, 58, 0.03);
+  --shadow-pill: 0 4px 14px -3px rgba(20, 36, 58, 0.06), 0 1px 2px rgba(20, 36, 58, 0.03);
+  --shadow-cta: 0 10px 24px -6px rgba(7, 158, 125, 0.38), 0 2px 6px rgba(7, 158, 125, 0.18);
+  --shadow-nav: 0 -6px 26px -6px rgba(20, 36, 58, 0.08);
+
+  /* Scrollbar color tokens */
+  --scrollbar-thumb: var(--border-color);
+  --scrollbar-track: transparent;
+
+  /* Native form control accent */
+  accent-color: var(--accent-primary);
+
+  /* Fallback dark tokens for browsers without light-dark() */
+  @media (prefers-color-scheme: dark) {
+    --bg-app: var(--bg-app-dark);
+    --bg-card: var(--bg-card-dark);
+    --bg-subtle: var(--bg-subtle-dark);
+    --bg-elevated: var(--bg-elevated-dark);
+    --text-primary: var(--text-primary-dark);
+    --text-secondary: var(--text-secondary-dark);
+    --border-color: var(--border-color-dark);
+    --accent-primary: var(--accent-primary-dark);
+    --accent-hover: var(--accent-hover-dark);
+    --accent-soft: var(--accent-soft-dark);
+    --accent-text: var(--accent-text-dark);
+    --accent-gradient-start: var(--accent-gradient-start-dark);
+    --accent-gradient-end: var(--accent-gradient-end-dark);
+    --tip-bg-start: var(--tip-bg-start-dark);
+    --tip-bg-end: var(--tip-bg-end-dark);
+    --tip-border: var(--tip-border-dark);
+    --macro-protein: var(--macro-protein-dark);
+    --macro-carbs: var(--macro-carbs-dark);
+    --macro-fat: var(--macro-fat-dark);
+    --macro-fiber: var(--macro-fiber-dark);
+    --hydration-blue: var(--hydration-blue-dark);
+    --hydration-soft: var(--hydration-soft-dark);
+    --track-bg: var(--track-bg-dark);
+    --warn-soft: var(--warn-soft-dark);
+    --warn-text: var(--warn-text-dark);
+    --warn-line: var(--warn-line-dark);
+    --danger-primary: var(--danger-primary-dark);
+    --danger-soft: var(--danger-soft-dark);
+    --danger-text: var(--danger-text-dark);
+    --shadow-card: 0 10px 28px -8px rgba(0, 0, 0, 0.48), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-pill: 0 4px 14px -2px rgba(0, 0, 0, 0.36);
+    --shadow-cta: 0 10px 26px -6px rgba(7, 158, 125, 0.45);
+    --shadow-nav: 0 -6px 28px -6px rgba(0, 0, 0, 0.5);
+  }
+
+  /* Modern CSS light-dark() automatically keys off computed color-scheme */
+  @supports (color: light-dark(white, black)) {
+    --bg-app: light-dark(var(--bg-app-light), var(--bg-app-dark));
+    --bg-card: light-dark(var(--bg-card-light), var(--bg-card-dark));
+    --bg-subtle: light-dark(var(--bg-subtle-light), var(--bg-subtle-dark));
+    --bg-elevated: light-dark(var(--bg-elevated-light), var(--bg-elevated-dark));
+    --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
+    --text-secondary: light-dark(var(--text-secondary-light), var(--text-secondary-dark));
+    --border-color: light-dark(var(--border-color-light), var(--border-color-dark));
+    --accent-primary: light-dark(var(--accent-primary-light), var(--accent-primary-dark));
+    --accent-hover: light-dark(var(--accent-hover-light), var(--accent-hover-dark));
+    --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
+    --accent-text: light-dark(var(--accent-text-light), var(--accent-text-dark));
+    --accent-gradient-start: light-dark(var(--accent-gradient-start-light), var(--accent-gradient-start-dark));
+    --accent-gradient-end: light-dark(var(--accent-gradient-end-light), var(--accent-gradient-end-dark));
+    --tip-bg-start: light-dark(var(--tip-bg-start-light), var(--tip-bg-start-dark));
+    --tip-bg-end: light-dark(var(--tip-bg-end-light), var(--tip-bg-end-dark));
+    --tip-border: light-dark(var(--tip-border-light), var(--tip-border-dark));
+    --macro-protein: light-dark(var(--macro-protein-light), var(--macro-protein-dark));
+    --macro-carbs: light-dark(var(--macro-carbs-light), var(--macro-carbs-dark));
+    --macro-fat: light-dark(var(--macro-fat-light), var(--macro-fat-dark));
+    --macro-fiber: light-dark(var(--macro-fiber-light), var(--macro-fiber-dark));
+    --hydration-blue: light-dark(var(--hydration-blue-light), var(--hydration-blue-dark));
+    --hydration-soft: light-dark(var(--hydration-soft-light), var(--hydration-soft-dark));
+    --track-bg: light-dark(var(--track-bg-light), var(--track-bg-dark));
+    --warn-soft: light-dark(var(--warn-soft-light), var(--warn-soft-dark));
+    --warn-text: light-dark(var(--warn-text-light), var(--warn-text-dark));
+    --warn-line: light-dark(var(--warn-line-light), var(--warn-line-dark));
+    --danger-primary: light-dark(var(--danger-primary-light), var(--danger-primary-dark));
+    --danger-soft: light-dark(var(--danger-soft-light), var(--danger-soft-dark));
+    --danger-text: light-dark(var(--danger-text-light), var(--danger-text-dark));
+  }
+
+  /* Reflect <meta name="color-scheme"> override back into author CSS cascade */
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+    --shadow-card: 0 10px 28px -8px rgba(0, 0, 0, 0.48), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-pill: 0 4px 14px -2px rgba(0, 0, 0, 0.36);
+    --shadow-cta: 0 10px 26px -6px rgba(7, 158, 125, 0.45);
+    --shadow-nav: 0 -6px 28px -6px rgba(0, 0, 0, 0.5);
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+    --shadow-card: 0 8px 28px -8px rgba(20, 36, 58, 0.07), 0 1px 3px rgba(20, 36, 58, 0.03);
+    --shadow-pill: 0 4px 14px -3px rgba(20, 36, 58, 0.06), 0 1px 2px rgba(20, 36, 58, 0.03);
+    --shadow-cta: 0 10px 24px -6px rgba(7, 158, 125, 0.38), 0 2px 6px rgba(7, 158, 125, 0.18);
+    --shadow-nav: 0 -6px 26px -6px rgba(20, 36, 58, 0.08);
+  }
 }
 
-.dark {
-  color-scheme: dark;
-  --bg-app: #0B0F19;
-  --bg-card: #131A29;
-  --text-primary: #F8FAFC;
-  --text-secondary: #94A3B8;
-  --text-muted: #64748B;
-  --border-color: #1E293B;
-  --accent-green: #19B58A;
-  --accent-green-soft: rgba(25, 181, 138, 0.15);
+@layer base {
+  html {
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  body {
+    background-color: var(--bg-app);
+    background-image:
+      radial-gradient(
+        ellipse 68% 36% at 94% 0%,
+        color-mix(in oklab, var(--accent-primary) 10%, transparent),
+        transparent 72%
+      ),
+      radial-gradient(
+        ellipse 50% 30% at 6% 100%,
+        color-mix(in oklab, var(--accent-primary) 5%, transparent),
+        transparent 70%
+      );
+    background-attachment: fixed;
+    color: var(--text-primary);
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
-body {
-  margin: 0;
-  background-color: var(--bg-app);
-  color: var(--text-primary);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: none;
+/* Editorial Serif Display (Lora) — unified alias for both class names */
+.font-serif-display,
+.font-editorial {
+  font-family: var(--font-serif);
 }
 
-input, textarea, button, select {
-  font-family: inherit;
+/* Primary Botanical Wellness Card */
+.kio-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 1.5rem;
+  box-shadow: var(--shadow-card);
 }
 
-/* Custom scrollbar for clean aesthetics */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+.kio-card-interactive {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 1.5rem;
+  box-shadow: var(--shadow-card);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
+.kio-card-interactive:hover {
+  border-color: color-mix(in oklab, var(--accent-primary) 42%, var(--border-color));
 }
 
-::-webkit-scrollbar-thumb {
-  background: #D8D8D4;
+/* Soft Floating Pill Control (Date Pill, Scan/Search/Voice Shortcuts) */
+.kio-pill {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
   border-radius: 9999px;
+  box-shadow: var(--shadow-pill);
+  transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #BCBCB6;
+.kio-pill:hover {
+  border-color: color-mix(in oklab, var(--accent-primary) 42%, var(--border-color));
 }
 
-.dark ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+/* Signature Botanical Emerald Gradient CTA (Log Food, Raised Nav Orb, Primary Submit) */
+.kio-cta-primary {
+  background: linear-gradient(135deg, var(--accent-gradient-start) 0%, var(--accent-gradient-end) 100%);
+  color: #FFFFFF;
+  box-shadow: var(--shadow-cta);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease, box-shadow 0.16s ease;
 }
 
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+.kio-cta-primary:hover {
+  filter: brightness(1.04);
+}
+
+.kio-cta-primary:active {
+  transform: scale(0.985);
+}
+
+/* Soft Sage-Cream Wellness Tip Banner */
+.kio-tip-banner {
+  background: linear-gradient(135deg, var(--tip-bg-start) 0%, var(--tip-bg-end) 100%);
+  border: 1px solid var(--tip-border);
+  border-radius: 1.5rem;
+  box-shadow: var(--shadow-card);
+}
+
+/* Fixed Mobile Dock with Raised Center Orb */
+.kio-floating-nav {
+  background-color: color-mix(in oklab, var(--bg-card) 94%, transparent);
+  border-top: 1px solid var(--border-color);
+  box-shadow: var(--shadow-nav);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* Forced Colors / High Contrast Mode Safety */
+@media (forced-colors: active) {
+  .kio-card,
+  .kio-card-interactive,
+  .kio-pill,
+  .kio-tip-banner,
+  .kio-cta-primary,
+  .kio-floating-nav {
+    border: 1px solid ButtonBorder;
+    box-shadow: none;
+  }
+}
+
+/* Accessible Skip-to-Content Link */
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 1rem;
+  z-index: 100;
+  padding: 0.625rem 1rem;
+  border-radius: 9999px;
+  background-color: var(--accent-primary);
+  color: #ffffff;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus {
+  top: 0.75rem;
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+/* Native HTML <dialog> Styling & Smooth Entry/Exit */
+dialog {
+  color: var(--text-primary);
+  padding: 0;
+  max-height: calc(100dvh - 2rem);
+}
+
+dialog::backdrop {
+  background: rgba(11, 22, 18, 0.48);
+  backdrop-filter: blur(6px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+    transition:
+      opacity 0.2s ease,
+      transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      display 0.22s allow-discrete,
+      overlay 0.22s allow-discrete;
+  }
+
+  dialog[open] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  @starting-style {
+    dialog[open] {
+      opacity: 0;
+      transform: translateY(12px) scale(0.985);
+    }
+  }
+}
+
+/* Safe-area aware mobile bottom spacing (clears raised central Log Food button) */
+.pb-safe-nav {
+  padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 768px) {
+  .pb-safe-nav {
+    padding-bottom: 3rem;
+  }
+}
+
+/* Subtle, reduced-motion-safe entrance animation */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-fade-in {
+    animation: fadeIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Hide scrollbars cleanly */
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Legacy scrollbar fallback only where standard scrollbar-color is unsupported */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-color);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--text-secondary);
+  }
 }

@@ -98,7 +98,7 @@ describe('Express API routes', () => {
     expect(badMimeRes.status).toBe(400);
   });
 
-  it('reports actual fallback modelUsed and clamps negative AI macros to 0', async () => {
+  it('reports actual fallback modelUsed, grounds verified staples deterministically, and clamps/reconciles custom AI items', async () => {
     let callCount = 0;
     const mockAi: AiClientLike = {
       models: {
@@ -109,23 +109,38 @@ describe('Express API routes', () => {
           }
           return {
             text: JSON.stringify({
-              mealTitle: 'Dal Bhat Plate',
+              mealTitle: 'Dal Bhat & Fusion Bowl',
               suggestedMealType: 'lunch',
-              overallDescription: 'Steamed rice and yellow dal',
+              overallDescription: 'Steamed white rice and a custom bowl',
               items: [
                 {
                   name: 'White Rice',
-                  portionDescription: '1 bowl',
+                  portionDescription: '1 bowl (150g)',
                   quantity: 1,
                   unit: 'bowl',
                   gramsEstimated: 150,
-                  calories: 195,
-                  protein: 4.1,
-                  carbs: 43,
-                  fat: -2, // negative value must be clamped to 0
-                  fiber: 0.6,
+                  calories: 400, // inflated AI calorie guess — should be grounded to USDA white rice
+                  protein: 9,
+                  carbs: 60,
+                  fat: 5,
+                  fiber: 1,
                   confidence: 'high',
                   preparationAssumption: 'Steamed plain',
+                  estimatedOilTsp: 0,
+                },
+                {
+                  name: 'Artisanal Dragonfruit Fusion Bowl',
+                  portionDescription: '1 bowl (100g)',
+                  quantity: 1,
+                  unit: 'bowl',
+                  gramsEstimated: 100,
+                  calories: 999, // wildly off Atwater & > 900 kcal/100g
+                  protein: 5,
+                  carbs: 20,
+                  fat: -2, // negative value must be clamped to 0
+                  fiber: 4,
+                  confidence: 'high',
+                  preparationAssumption: 'Fresh bowl',
                 },
               ],
               oilAndSauceAssumptions: [],
@@ -147,7 +162,15 @@ describe('Express API routes', () => {
     expect(callCount).toBe(2);
     const body = await res.json();
     expect(body.modelUsed).toBe('gemini-3.8-flash');
-    expect(body.items[0].fat).toBe(0);
+    // Item 0: White Rice grounded deterministically to verified DB
+    expect(body.items[0].isDbGrounded).toBe(true);
+    expect(body.items[0].matchedDatabaseId).toBe('db_rice');
+    expect(body.items[0].calories).toBeLessThan(210);
+    // Item 1: Custom dish negative fat clamped to 0 & calories reconciled to Atwater (5*4 + 16*4 + 0 + 4*2 = 92)
+    expect(body.items[1].isDbGrounded).toBe(false);
+    expect(body.items[1].fat).toBe(0);
+    expect(body.items[1].calories).toBe(92);
+    expect(body.uncertaintyNotes.some((n: string) => n.includes('reconciled calories'))).toBe(true);
   });
 
   it('validates audio MIME types and enforces rate limits across AI routes', async () => {

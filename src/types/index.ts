@@ -38,13 +38,20 @@ export interface FoodItem {
   gramsEstimated?: number;
   calories: number;
   protein: number; // in grams
-  carbs: number;   // in grams
+  carbs: number;   // in grams (total carbohydrates including fiber)
   fat: number;     // in grams
   fiber: number;   // in grams
   micronutrients?: Micronutrients;
   confidence: ConfidenceLevel;
   source: NutritionSource;
   isAmbiguous?: boolean;
+  isDbGrounded?: boolean;
+  matchedDatabaseId?: string;
+  referenceSource?: string;
+  estimatedOilTsp?: number;
+  likelyIngredients?: string[];
+  preparationAssumption?: string;
+  validationNotes?: string[];
   notes?: string;
 }
 

@@ -102,7 +102,7 @@ console.log(`✅ Passed: Preparation details detected and logged in assumptions.
 const promptD = 'Some unknown futuristic protein shake';
 const parsedD = parseNaturalLanguageMeal(promptD);
 assert(parsedD.items.length > 0, 'Generates estimated food item');
-assert(parsedD.items[0].source === 'ai_text', 'Unrecognized item marked source="ai_text"');
+assert(parsedD.items[0].source === 'standard_estimate' || parsedD.items[0].source === 'ai_text', 'Unrecognized item marked provisional source');
 assert(parsedD.items[0].confidence === 'estimated', 'Unrecognized item marked confidence="estimated"');
 assert(parsedD.items[0].isAmbiguous === true, 'Unrecognized item marked isAmbiguous=true');
 assert(parsedD.uncertaintyNotes.length > 0, 'Uncertainty notes provided for user correction');

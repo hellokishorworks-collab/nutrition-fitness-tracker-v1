@@ -10,9 +10,13 @@
 
 | File | What It Tests | Status |
 |---|---|---|
-| `src/tests/bmiCalculations.test.ts` | Metric & imperial BMI, WHO vs. South Asian cutoffs, healthy weight corridors, unit round-trips (6 tests) | **PASS (6/6)** |
+| `src/tests/bmiCalculations.test.ts` | Metric & imperial BMI, WHO vs. South Asian cutoffs & `18.5–22.9` corridor, directional `calculateWeightGoalProgress`, unit round-trips (7 tests) | **PASS (7/7)** |
 | `src/tests/nutritionCalculations.test.ts` | `calculateMealTotals` macro & micronutrient rounding, catalog search (English/Devanagari/category), NL parser, Under-18 safety guard (4 tests) | **PASS (4/4)** |
-| `src/tests/nepalTime.test.ts` | `Asia/Kathmandu` date formatting, month/year/leap-year date shifts, 7-day surrounding strip (3 tests) | **PASS (3/3)** |
+| `src/tests/nutritionAccuracy.test.ts` | 79-item catalog Atwater (≤3%) & physical bounds, unit-aware portion/modifier regressions (momo, ghee, sugar-free chiya, chicken breast, oil-free dal), micronutrient scaling, AI validation & deterministic DB grounding (15 tests) | **PASS (15/15)** |
+| `src/tests/theme.test.ts` | 3-state color-scheme resolution (`system`/`light`/`dark`) and safe SSR/DOM-free fallback (4 tests) | **PASS (4/4)** |
+| `src/tests/sampleMeals.test.ts` | Bundled sample photo ES imports, allowlisted server path mapping, and deterministic verified-DB demo breakdown generation (2 tests) | **PASS (2/2)** |
+| `src/tests/navigation.test.ts` | URL hash parsing/normalization, safe fallback for unknown & ephemeral review routes, canonical hash formatting, unique SPA document titles (6 tests) | **PASS (6/6)** |
+| `src/tests/nepalTime.test.ts` | `Asia/Kathmandu` date formatting, `getCurrentTimeString` timezone `HH:mm` clock, month/year/leap-year date shifts, 7-day surrounding strip & `getPastDates` (4 tests) | **PASS (4/4)** |
 | `src/tests/firestoreService.test.ts` | `cleanForFirestore` recursive undefined stripping, `chunkArray` batching below Firestore 500-op limit (2 tests) | **PASS (2/2)** |
 | `src/tests/server.test.ts` | Real Express API routes (`createApiApp` with mocked Gemini client): security headers, `/api/health`, `/api/service-usage`, cross-origin `403`, path traversal `400`, image/audio MIME validation, fallback `modelUsed`, negative macro clamping, rate limiting (`429`), timeout (`504`) (8 tests) | **PASS (8/8)** |
 | `src/tests/phase3Verification.ts` | Legacy food DB & NL parsing verification script | **PASS** |
@@ -21,27 +25,23 @@
 
 ---
 
-## 2. Latest Verification Commands & Results (Phase 1 — 2026-11-23)
+## 2. Latest Verification Commands & Results (Complete Redesign — 2026-11-23)
 
 ```bash
-# 1. Clean Dependency Install (esbuild conflict fixed)
-npm install --save-dev vitest --no-audit --no-fund
-# RESULT: PASS (exit 0 without --legacy-peer-deps)
-
-# 2. TypeScript Typecheck
+# 1. TypeScript Typecheck
 npm run lint                      # runs: tsc --noEmit
 # RESULT: PASS (exit 0, 0 errors)
 
-# 3. Vitest Unit & API Test Suite
+# 2. Vitest Unit & API Test Suite
 npm test                          # runs: vitest run
-# RESULT: PASS (5 test files, 23/23 tests passed in 369ms)
+# RESULT: PASS (9 test files, 52/52 tests passed)
 
-# 4. Production Build
+# 3. Production Build
 npm run build                     # runs: vite build
-# RESULT: PASS (exit 0, 292ms)
+# RESULT: PASS (exit 0, 285ms; sample images bundled cleanly into dist/assets/)
 
-# 5. Legacy Verification Scripts
-./node_modules/.bin/tsx src/tests/phase3Verification.ts   # PASS (Iron: 5.4mg cleanly rounded)
+# 4. Legacy Verification Scripts
+./node_modules/.bin/tsx src/tests/phase3Verification.ts   # PASS (79 catalog items; Iron: 5.4mg cleanly rounded)
 ./node_modules/.bin/tsx src/tests/phase5Verification.ts   # PASS (44/44 assertions)
 ```
 

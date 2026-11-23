@@ -1,12 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { MealEntry, MealType, FoodItem } from '../../types';
 import {
   calculateMealTotals,
   COMMON_FOOD_DATABASE,
   FoodCompositionEntry,
-  formatKcal,
-  formatGrams,
+  scaleFoodItemByQuantity,
+  scaleFoodItemByGrams,
+  buildFoodItemFromDatabaseEntry,
 } from '../../utils/nutritionCalculations';
+import { NutritionConfidenceBadge } from '../common/NutritionConfidenceBadge';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import {
   ArrowLeft,
   Trash2,
@@ -16,10 +19,7 @@ import {
   Plus,
   Scale,
   Calendar,
-  Utensils,
-  Tag,
-  Edit2,
-  AlertTriangle,
+  ChevronDown,
 } from 'lucide-react';
 
 interface MealReviewScreenProps {
@@ -57,19 +57,6 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
     notes !== (meal.notes || '') ||
     mealDate !== meal.date;
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (showDiscardModal) setShowDiscardModal(false);
-        else if (showDeleteConfirm) setShowDeleteConfirm(false);
-        else if (showAddPicker) setShowAddPicker(false);
-        else if (editingItemId) setEditingItemId(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showDiscardModal, showDeleteConfirm, showAddPicker, editingItemId]);
-
   const handleAttemptBack = () => {
     if (isDirty) {
       setShowDiscardModal(true);
@@ -82,23 +69,7 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
 
   const handleUpdateItemQuantity = (id: string, delta: number) => {
     setItems(
-      items.map((it) => {
-        if (it.id === id) {
-          const newQty = Math.max(0.25, Math.round((it.quantity + delta) * 10) / 10);
-          const ratio = newQty / (it.quantity || 1);
-          return {
-            ...it,
-            quantity: newQty,
-            gramsEstimated: it.gramsEstimated ? Math.round(it.gramsEstimated * ratio) : undefined,
-            calories: Math.round(it.calories * ratio),
-            protein: Math.round(it.protein * ratio * 10) / 10,
-            carbs: Math.round(it.carbs * ratio * 10) / 10,
-            fat: Math.round(it.fat * ratio * 10) / 10,
-            fiber: Math.round(it.fiber * ratio * 10) / 10,
-          };
-        }
-        return it;
-      })
+      items.map((it) => (it.id === id ? scaleFoodItemByQuantity(it, it.quantity + delta) : it))
     );
   };
 
@@ -106,29 +77,7 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
     const newGrams = Number(editGramsVal);
     if (!newGrams || newGrams <= 0) return;
 
-    setItems(
-      items.map((it) => {
-        if (it.id === id) {
-          const oldGrams = it.gramsEstimated || 100;
-          const ratio = newGrams / oldGrams;
-          return {
-            ...it,
-            gramsEstimated: newGrams,
-            portionDescription: `${newGrams}g measured weight`,
-            quantity: Math.round((newGrams / (oldGrams / (it.quantity || 1))) * 10) / 10,
-            unit: 'grams',
-            calories: Math.round(it.calories * ratio),
-            protein: Math.round(it.protein * ratio * 10) / 10,
-            carbs: Math.round(it.carbs * ratio * 10) / 10,
-            fat: Math.round(it.fat * ratio * 10) / 10,
-            fiber: Math.round(it.fiber * ratio * 10) / 10,
-            source: 'measured',
-            confidence: 'high',
-          };
-        }
-        return it;
-      })
-    );
+    setItems(items.map((it) => (it.id === id ? scaleFoodItemByGrams(it, newGrams) : it)));
     setEditingItemId(null);
     setEditGramsVal('');
   };
@@ -138,23 +87,14 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
   };
 
   const handleAddFoodToMeal = (entry: FoodCompositionEntry) => {
-    const newItem: FoodItem = {
+    const newItem = buildFoodItemFromDatabaseEntry(entry, {
       id: 'fi_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 5),
-      name: entry.name,
-      portionDescription: entry.defaultPortion,
+      grams: entry.grams,
       quantity: 1,
       unit: 'portion',
-      gramsEstimated: entry.grams,
-      calories: entry.kcal,
-      protein: entry.p,
-      carbs: entry.c,
-      fat: entry.f,
-      fiber: entry.fib,
-      confidence: 'medium',
       source: 'verified_db',
-      micronutrients: entry.micros,
-      notes: entry.preparationAssumption,
-    };
+      confidence: 'medium',
+    });
     setItems([...items, newItem]);
     if (entry.preparationAssumption) {
       setUncertaintyNotes((prev) => [...prev, `${entry.name}: ${entry.preparationAssumption}`]);
@@ -194,24 +134,25 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
     : COMMON_FOOD_DATABASE;
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-4 pb-28">
+    <div className="max-w-2xl mx-auto px-4 py-4 pb-safe-nav space-y-4">
       {/* Top Header */}
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={handleAttemptBack}
           aria-label="Back to Diary"
-          className="flex items-center gap-1.5 text-xs text-[#777777] hover:text-[#171717] transition py-2 px-3 rounded-xl bg-white border border-[#EAEAE7] min-h-[44px] focus-visible:ring-2 focus-visible:ring-[#19B58A] focus-visible:outline-none cursor-pointer"
+          className="flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink transition py-2 px-3 rounded-xl bg-card border border-line min-h-[44px] focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to Diary</span>
+          <span>Back</span>
         </button>
-        <span className="text-xs font-semibold uppercase tracking-wider text-[#19B58A]">
+        <h1 className="text-xs font-semibold uppercase tracking-wider text-accent-text">
           Meal Review &amp; Edit
-        </span>
+        </h1>
         <button
+          type="button"
           onClick={() => setShowDeleteConfirm(true)}
-          className="p-2 text-[#DC2626] hover:bg-red-50 rounded-lg transition cursor-pointer"
+          className="p-2.5 text-danger-text hover:bg-danger-soft rounded-xl transition cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
           title="Delete Meal"
           aria-label="Delete Meal"
         >
@@ -219,39 +160,16 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
         </button>
       </div>
 
-      {/* Delete Confirmation Modal / Banner */}
-      {showDeleteConfirm && (
-        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 mb-5 space-y-3">
-          <p className="text-xs text-rose-900 font-semibold">
-            Are you sure you want to delete this meal record from your diary and Firestore?
-          </p>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => onDeleteMeal(meal.id)}
-              className="px-3 py-1.5 bg-[#DC2626] hover:bg-red-700 text-white text-xs font-bold rounded-lg transition cursor-pointer"
-            >
-              Yes, Delete Record
-            </button>
-            <button
-              onClick={() => setShowDeleteConfirm(false)}
-              className="px-3 py-1.5 bg-white border border-[#EAEAE7] text-[#777777] text-xs rounded-lg transition cursor-pointer"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Meal Header Card */}
-      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-5 mb-5 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+      <div className="kio-card rounded-2xl p-5">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-4">
           <div className="flex-1">
-            <div className="flex flex-wrap items-center gap-2 mb-2">
-              {/* Meal Type Select */}
+            <div className="flex flex-wrap items-center gap-2 mb-2.5">
               <select
                 value={mealType}
                 onChange={(e) => setMealType(e.target.value as MealType)}
-                className="text-[11px] font-bold uppercase tracking-wider bg-[#E4F6EF] text-[#19B58A] border border-[#19B58A]/30 rounded-lg px-2.5 py-1 focus:outline-none focus:border-[#19B58A]"
+                aria-label="Meal category"
+                className="text-[11px] font-bold uppercase tracking-wider bg-accent-soft text-accent-text border border-accent/25 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-accent cursor-pointer"
               >
                 <option value="breakfast">Breakfast</option>
                 <option value="lunch">Lunch</option>
@@ -259,65 +177,61 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
                 <option value="snack">Snack</option>
               </select>
 
-              {/* Date Input */}
-              <div className="flex items-center gap-1 text-[11px] text-[#777777] bg-[#F5F5F3] border border-[#EAEAE7] rounded-lg px-2.5 py-1">
-                <Calendar className="w-3.5 h-3.5 text-[#999999]" />
+              <div className="flex items-center gap-1.5 text-[11px] text-ink-muted bg-subtle border border-line rounded-lg px-2.5 py-1.5">
+                <Calendar className="w-3.5 h-3.5 text-ink-muted" />
                 <input
                   type="date"
                   value={mealDate}
                   onChange={(e) => setMealDate(e.target.value)}
-                  className="bg-transparent text-[#171717] focus:outline-none text-[11px]"
+                  aria-label="Meal date"
+                  className="bg-transparent text-ink focus:outline-none text-[11px] cursor-pointer"
                 />
               </div>
             </div>
 
-            {/* Editable Title */}
-            <div className="relative">
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Meal title..."
-                className="text-lg md:text-xl font-bold text-[#171717] bg-transparent border-b border-dashed border-[#EAEAE7] focus:outline-none focus:border-[#19B58A] w-full pb-0.5"
-              />
-            </div>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Meal title..."
+              aria-label="Meal title"
+              className="font-serif-display text-lg md:text-xl font-bold text-ink bg-transparent border-b border-dashed border-line focus:outline-none focus:border-accent w-full pb-0.5"
+            />
           </div>
 
-          <div className="sm:text-right shrink-0 bg-[#F5F5F3] p-3 rounded-xl border border-[#EAEAE7]">
-            <span className="text-2xl font-bold text-[#171717] tabular-nums block">
-              ~{totals.calories} <span className="text-xs text-[#777777] font-normal">kcal</span>
+          <div className="sm:text-right shrink-0 bg-subtle p-3 rounded-xl border border-line">
+            <span className="text-2xl font-bold text-ink tabular-nums block">
+              ~{totals.calories} <span className="text-xs text-ink-muted font-normal">kcal</span>
             </span>
-            <span className="text-[11px] text-[#777777]">Total estimated energy</span>
+            <span className="text-[11px] text-ink-muted">Total estimated energy</span>
           </div>
         </div>
 
         {/* Core Macros Bar */}
-        <div className="grid grid-cols-4 gap-2 pt-3 border-t border-[#EAEAE7]">
-          <div className="bg-[#F5F5F3] p-2.5 rounded-xl border border-[#EAEAE7] text-center">
-            <span className="text-[10px] text-[#777777] block font-medium">Protein</span>
-            <span className="text-sm font-bold text-[#171717] tabular-nums">{totals.protein}g</span>
-          </div>
-          <div className="bg-[#F5F5F3] p-2.5 rounded-xl border border-[#EAEAE7] text-center">
-            <span className="text-[10px] text-[#777777] block font-medium">Carbs</span>
-            <span className="text-sm font-bold text-[#171717] tabular-nums">{totals.carbs}g</span>
-          </div>
-          <div className="bg-[#F5F5F3] p-2.5 rounded-xl border border-[#EAEAE7] text-center">
-            <span className="text-[10px] text-[#777777] block font-medium">Fat</span>
-            <span className="text-sm font-bold text-[#171717] tabular-nums">{totals.fat}g</span>
-          </div>
-          <div className="bg-[#F5F5F3] p-2.5 rounded-xl border border-[#EAEAE7] text-center">
-            <span className="text-[10px] text-[#777777] block font-medium">Fiber</span>
-            <span className="text-sm font-bold text-[#171717] tabular-nums">{totals.fiber}g</span>
-          </div>
+        <div className="grid grid-cols-4 gap-2 pt-3 border-t border-line">
+          {[
+            { label: 'Protein', val: `${totals.protein}g`, color: 'var(--macro-protein)' },
+            { label: 'Carbs', val: `${totals.carbs}g`, color: 'var(--macro-carbs)' },
+            { label: 'Fat', val: `${totals.fat}g`, color: 'var(--macro-fat)' },
+            { label: 'Fiber', val: `${totals.fiber}g`, color: 'var(--macro-fiber)' },
+          ].map((m) => (
+            <div key={m.label} className="bg-subtle p-2.5 rounded-xl border border-line text-center">
+              <div className="inline-flex items-center gap-1 justify-center">
+                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: m.color }} />
+                <span className="text-[10px] text-ink-muted font-medium">{m.label}</span>
+              </div>
+              <span className="text-sm font-bold text-ink tabular-nums block mt-0.5">{m.val}</span>
+            </div>
+          ))}
         </div>
       </div>
 
       {/* Uncertainty & Estimation Notes */}
       {uncertaintyNotes.length > 0 && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-5 flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-          <div className="text-xs text-amber-900 leading-relaxed">
-            <strong className="text-amber-950 block mb-1 font-semibold">Portion &amp; Preparation Assumptions:</strong>
+        <div className="bg-warn-soft border border-warn-line rounded-2xl p-4 flex items-start gap-3">
+          <AlertCircle className="w-4 h-4 text-warn-text shrink-0 mt-0.5" />
+          <div className="text-xs text-warn-text leading-relaxed">
+            <strong className="block mb-1 font-semibold">Portion &amp; Preparation Assumptions:</strong>
             {uncertaintyNotes.map((note, idx) => (
               <p key={idx}>• {note}</p>
             ))}
@@ -325,16 +239,16 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
         </div>
       )}
 
-      {/* Individual Food Components Breakdown with live edits */}
-      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 md:p-5 mb-5 space-y-3 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+      {/* Individual Food Components Breakdown */}
+      <div className="kio-card rounded-2xl p-4 md:p-5 space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-[#777777]">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
             Individual Food Items ({items.length})
-          </h3>
+          </h2>
           <button
             type="button"
             onClick={() => setShowAddPicker(!showAddPicker)}
-            className="flex items-center gap-1 text-xs font-semibold text-[#19B58A] hover:text-[#159a75] px-2.5 py-1 rounded-lg bg-[#E4F6EF] cursor-pointer"
+            className="flex items-center gap-1 text-xs font-semibold text-accent-text px-2.5 py-1.5 rounded-lg bg-accent-soft hover:opacity-90 cursor-pointer transition"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{showAddPicker ? 'Close Search' : 'Add Item'}</span>
@@ -343,81 +257,69 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
 
         {/* Add Food Picker Dropdown */}
         {showAddPicker && (
-          <div className="bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl p-3 space-y-2 mb-3">
+          <div className="bg-subtle border border-line rounded-xl p-3 space-y-2">
             <input
               type="text"
               placeholder="Search verified food (e.g. Rice, Dal, Bhatmas, Chana, Chiya, Momo)..."
               value={pickerSearch}
               onChange={(e) => setPickerSearch(e.target.value)}
-              className="w-full bg-white border border-[#EAEAE7] rounded-lg px-3 py-2 text-xs text-[#171717] placeholder-[#999999] focus:outline-none focus:border-[#19B58A]"
+              className="w-full bg-card border border-line rounded-lg px-3 py-2 text-xs text-ink placeholder:text-ink-muted/70 focus:outline-none focus:border-accent"
               autoFocus
             />
             <div className="max-h-52 overflow-y-auto space-y-1 pr-1">
               {filteredPicker.slice(0, 12).map((entry) => (
-                <div
+                <button
                   key={entry.id}
+                  type="button"
                   onClick={() => handleAddFoodToMeal(entry)}
-                  className="p-2.5 rounded-xl bg-[#F5F5F3] hover:bg-[#EAEAE7] cursor-pointer flex items-center justify-between text-xs transition"
+                  className="w-full text-left p-2.5 rounded-xl bg-card hover:bg-elevated border border-line/60 cursor-pointer flex items-center justify-between text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <div className="min-w-0 pr-2">
-                    <span className="text-[#171717] font-semibold block truncate">
-                      {entry.name} {entry.nepaliName && <span className="text-[#6B6B6B] font-normal">({entry.nepaliName})</span>}
+                    <span className="text-ink font-semibold block truncate">
+                      {entry.name}{' '}
+                      {entry.nepaliName && (
+                        <span className="text-ink-muted font-normal">({entry.nepaliName})</span>
+                      )}
                     </span>
-                    <span className="text-[11px] text-[#6B6B6B] truncate block">
+                    <span className="text-[11px] text-ink-muted truncate block">
                       {entry.defaultPortion} · {entry.grams}g
                     </span>
                   </div>
-                  <span className="text-[#0B8062] font-bold tabular-nums shrink-0">
+                  <span className="text-accent-text font-bold tabular-nums shrink-0">
                     {entry.kcal} kcal
                   </span>
-                </div>
+                </button>
               ))}
             </div>
           </div>
         )}
 
         {/* List of current food items */}
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {items.map((item) => (
             <div
               key={item.id}
-              className="bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl p-3 space-y-2"
+              className="bg-subtle border border-line rounded-xl p-3 space-y-2"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold text-[#171717] truncate">{item.name}</span>
-                    <span className="text-[10px] text-[#6B6B6B] font-mono">
+                    <span className="text-xs font-bold text-ink truncate">{item.name}</span>
+                    <span className="text-[10px] text-ink-muted font-mono">
                       ({item.gramsEstimated || 100}g)
                     </span>
-                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-white border border-[#EAEAE7] text-[#6B6B6B] font-mono">
-                      {item.source}
-                    </span>
-                    {item.confidence && (
-                      <span
-                        className={`text-[9px] px-1.5 py-0.5 rounded border font-mono ${
-                          item.confidence === 'high'
-                            ? 'bg-[#E4F6EF] border-[#19B58A]/30 text-[#0B8062]'
-                            : item.confidence === 'medium'
-                            ? 'bg-sky-50 border-sky-200 text-sky-700'
-                            : 'bg-amber-50 border-amber-200 text-amber-700'
-                        }`}
-                      >
-                        {item.confidence}
-                      </span>
-                    )}
+                    <NutritionConfidenceBadge item={item} compact />
                   </div>
-                  <p className="text-[11px] text-[#6B6B6B] truncate mt-0.5">
+                  <p className="text-[11px] text-ink-muted truncate mt-0.5">
                     {item.portionDescription}
                   </p>
-                  <p className="text-[11px] text-[#171717] tabular-nums mt-0.5">
+                  <p className="text-[11px] text-ink tabular-nums mt-0.5">
                     ~{item.calories} kcal · P: {item.protein}g · C: {item.carbs}g · F: {item.fat}g · Fib: {item.fiber}g
                   </p>
                 </div>
 
                 {/* Controls */}
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {/* Grams button */}
                   <button
                     type="button"
                     onClick={() => {
@@ -430,30 +332,32 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
                     }}
                     className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition cursor-pointer ${
                       editingItemId === item.id
-                        ? 'bg-[#0B8062] border-[#0B8062] text-white'
-                        : 'bg-white border-[#EAEAE7] text-[#6B6B6B] hover:text-[#171717]'
+                        ? 'bg-accent border-accent text-white'
+                        : 'bg-card border-line text-ink-muted hover:text-ink'
                     }`}
                     title="Edit measured grams"
+                    aria-label={`Edit measured grams for ${item.name}`}
                   >
                     <Scale className="w-3.5 h-3.5" />
                   </button>
 
-                  {/* Quantity step */}
-                  <div className="flex items-center bg-white border border-[#EAEAE7] rounded-lg overflow-hidden">
+                  <div className="flex items-center bg-card border border-line rounded-lg overflow-hidden">
                     <button
                       type="button"
                       onClick={() => handleUpdateItemQuantity(item.id, -0.5)}
-                      className="px-2 py-1 text-[#6B6B6B] hover:text-[#171717] text-xs font-bold cursor-pointer"
+                      aria-label={`Decrease quantity of ${item.name}`}
+                      className="px-2 py-1 text-ink-muted hover:text-ink text-xs font-bold cursor-pointer"
                     >
-                      -
+                      −
                     </button>
-                    <span className="px-2 py-1 text-xs text-[#171717] tabular-nums font-semibold">
-                      {item.quantity}x
+                    <span className="px-2 py-1 text-xs text-ink tabular-nums font-semibold">
+                      {item.quantity}×
                     </span>
                     <button
                       type="button"
                       onClick={() => handleUpdateItemQuantity(item.id, 0.5)}
-                      className="px-2 py-1 text-[#6B6B6B] hover:text-[#171717] text-xs font-bold cursor-pointer"
+                      aria-label={`Increase quantity of ${item.name}`}
+                      className="px-2 py-1 text-ink-muted hover:text-ink text-xs font-bold cursor-pointer"
                     >
                       +
                     </button>
@@ -462,8 +366,8 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => handleRemoveItem(item.id)}
-                    className="p-1.5 text-[#9CA3AF] hover:text-[#D64545] transition cursor-pointer"
-                    aria-label="Remove item"
+                    className="p-1.5 text-ink-muted hover:text-danger-text transition cursor-pointer"
+                    aria-label={`Remove ${item.name}`}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -472,26 +376,27 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
 
               {/* Measured Weight Direct Input Form */}
               {editingItemId === item.id && (
-                <div className="flex items-center gap-2 pt-2 border-t border-[#EAEAE7]">
-                  <span className="text-[11px] text-[#6B6B6B]">Measured Weight (g):</span>
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-line">
+                  <span className="text-[11px] text-ink-muted">Measured Weight (g):</span>
                   <input
                     type="number"
+                    min="1"
                     value={editGramsVal}
                     onChange={(e) => setEditGramsVal(e.target.value)}
-                    className="w-24 bg-white border border-[#EAEAE7] rounded px-2 py-1 text-xs text-[#171717] tabular-nums focus:outline-none focus:border-[#0B8062]"
+                    className="w-24 bg-card border border-line rounded-lg px-2 py-1 text-xs text-ink tabular-nums focus:outline-none focus:border-accent"
                     placeholder="grams"
                   />
                   <button
                     type="button"
                     onClick={() => handleApplyCustomGrams(item.id)}
-                    className="px-2.5 py-1 bg-[#0B8062] hover:bg-[#096e54] text-white text-xs font-semibold rounded cursor-pointer"
+                    className="px-2.5 py-1 bg-accent hover:bg-accent-hover text-white text-xs font-semibold rounded-lg cursor-pointer"
                   >
                     Apply Grams
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditingItemId(null)}
-                    className="px-2 py-1 text-[#6B6B6B] hover:text-[#171717] text-xs cursor-pointer"
+                    className="px-2 py-1 text-ink-muted hover:text-ink text-xs cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -499,7 +404,7 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
               )}
 
               {item.notes && (
-                <p className="text-[10px] text-[#6B6B6B] italic bg-white/60 px-2 py-1 rounded">
+                <p className="text-[10px] text-ink-muted italic bg-card px-2 py-1 rounded-lg border border-line/60">
                   Note: {item.notes}
                 </p>
               )}
@@ -508,120 +413,118 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
         </div>
       </div>
 
-      {/* Selected Micronutrients Breakdown */}
-      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 md:p-5 mb-5 space-y-3 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-[#777777]">
-            Selected Micronutrients Breakdown
-          </h3>
-          <span className="text-[10px] text-[#999999] font-mono">ICMR / USDA Constants</span>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
-          <div className="bg-[#F5F5F3] p-2.5 rounded-xl border border-[#EAEAE7]">
-            <span className="text-[10px] text-[#777777] block font-medium">Iron</span>
-            <span className="text-xs font-bold text-[#171717] tabular-nums">
-              {totals.micronutrients.ironMg ? `${totals.micronutrients.ironMg.toFixed(1)} mg` : '—'}
-            </span>
-          </div>
-          <div className="bg-[#F5F5F3] p-2.5 rounded-xl border border-[#EAEAE7]">
-            <span className="text-[10px] text-[#777777] block font-medium">Calcium</span>
-            <span className="text-xs font-bold text-[#171717] tabular-nums">
-              {totals.micronutrients.calciumMg ? `${Math.round(totals.micronutrients.calciumMg)} mg` : '—'}
-            </span>
-          </div>
-          <div className="bg-[#F5F5F3] p-2.5 rounded-xl border border-[#EAEAE7]">
-            <span className="text-[10px] text-[#777777] block font-medium">Potassium</span>
-            <span className="text-xs font-bold text-[#171717] tabular-nums">
-              {totals.micronutrients.potassiumMg ? `${Math.round(totals.micronutrients.potassiumMg)} mg` : '—'}
-            </span>
-          </div>
-          <div className="bg-[#F5F5F3] p-2.5 rounded-xl border border-[#EAEAE7]">
-            <span className="text-[10px] text-[#777777] block font-medium">Vitamin C</span>
-            <span className="text-xs font-bold text-[#171717] tabular-nums">
-              {totals.micronutrients.vitCMg ? `${Math.round(totals.micronutrients.vitCMg)} mg` : '—'}
-            </span>
-          </div>
-          <div className="bg-[#F5F5F3] p-2.5 rounded-xl border border-[#EAEAE7]">
-            <span className="text-[10px] text-[#777777] block font-medium">Vitamin B12</span>
-            <span className="text-xs font-bold text-[#171717] tabular-nums">
-              {totals.micronutrients.vitB12Mcg ? `${totals.micronutrients.vitB12Mcg.toFixed(1)} mcg` : '—'}
-            </span>
-          </div>
-          <div className="bg-[#F5F5F3] p-2.5 rounded-xl border border-[#EAEAE7]">
-            <span className="text-[10px] text-[#777777] block font-medium">Sodium</span>
-            <span className="text-xs font-bold text-[#171717] tabular-nums">
-              {totals.micronutrients.sodiumMg ? `${Math.round(totals.micronutrients.sodiumMg)} mg` : '—'}
-            </span>
-          </div>
-        </div>
+      {/* Editable Meal Notes */}
+      <div className="kio-card rounded-2xl p-4 space-y-2">
+        <label htmlFor="meal-review-notes" className="block text-xs font-semibold uppercase tracking-wider text-ink-muted">
+          Meal Notes (optional)
+        </label>
+        <textarea
+          id="meal-review-notes"
+          rows={2}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="Add context such as home-cooked, less oil, restaurant meal, or post-workout..."
+          className="w-full bg-subtle border border-line rounded-xl px-3 py-2 text-xs text-ink placeholder:text-ink-muted/70 focus:outline-none focus:border-accent focus:bg-card transition resize-none"
+        />
       </div>
+
+      {/* Collapsible Micronutrients Breakdown (Progressive Disclosure) */}
+      <details className="kio-card rounded-2xl overflow-hidden group">
+        <summary className="list-none flex items-center justify-between p-4 cursor-pointer select-none hover:bg-subtle/60 transition">
+          <div>
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+              Micronutrients Breakdown
+            </h2>
+            <span className="text-[11px] text-ink-muted block mt-0.5">
+              ICMR / USDA reference estimates for this meal
+            </span>
+          </div>
+          <ChevronDown className="w-4 h-4 text-ink-muted transition-transform group-open:rotate-180" />
+        </summary>
+
+        <div className="px-4 pb-4 pt-1 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          {[
+            { label: 'Iron', val: totals.micronutrients.ironMg ? `${totals.micronutrients.ironMg.toFixed(1)} mg` : '—' },
+            { label: 'Calcium', val: totals.micronutrients.calciumMg ? `${Math.round(totals.micronutrients.calciumMg)} mg` : '—' },
+            { label: 'Potassium', val: totals.micronutrients.potassiumMg ? `${Math.round(totals.micronutrients.potassiumMg)} mg` : '—' },
+            { label: 'Vitamin C', val: totals.micronutrients.vitCMg ? `${Math.round(totals.micronutrients.vitCMg)} mg` : '—' },
+            { label: 'Vitamin B12', val: totals.micronutrients.vitB12Mcg ? `${totals.micronutrients.vitB12Mcg.toFixed(1)} mcg` : '—' },
+            { label: 'Sodium', val: totals.micronutrients.sodiumMg ? `${Math.round(totals.micronutrients.sodiumMg)} mg` : '—' },
+          ].map((micro) => (
+            <div key={micro.label} className="bg-subtle p-2.5 rounded-xl border border-line">
+              <span className="text-[10px] text-ink-muted block font-medium">{micro.label}</span>
+              <span className="text-xs font-bold text-ink tabular-nums">{micro.val}</span>
+            </div>
+          ))}
+        </div>
+      </details>
 
       {/* Action Buttons */}
       <div className="flex flex-col sm:flex-row items-center gap-3">
         <button
           type="button"
-          onClick={() => onSaveAsTemplate(meal)}
-          className="w-full sm:w-1/2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white border border-[#EAEAE7] hover:bg-[#F5F5F3] text-[#171717] font-semibold text-xs transition min-h-[44px] cursor-pointer"
+          onClick={() =>
+            onSaveAsTemplate({
+              ...meal,
+              title: title.trim() || meal.title,
+              mealType,
+              date: mealDate,
+              notes: notes.trim(),
+              foodItems: items,
+              totalCalories: totals.calories,
+              totalProtein: totals.protein,
+              totalCarbs: totals.carbs,
+              totalFat: totals.fat,
+              totalFiber: totals.fiber,
+              micronutrientsSummary: totals.micronutrients,
+            })
+          }
+          className="w-full sm:w-1/2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-card border border-line hover:bg-subtle text-ink font-semibold text-xs transition min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <BookmarkPlus className="w-4 h-4 text-[#19B58A]" />
-          <span>Save as Quick Template</span>
+          <BookmarkPlus className="w-4 h-4 text-accent-text" />
+          <span>Save as Template</span>
         </button>
 
         <button
           type="button"
           onClick={handleSaveChanges}
-          className="w-full sm:w-1/2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#19B58A] hover:bg-[#159a75] text-white font-semibold text-xs active:scale-[0.98] transition shadow-sm min-h-[44px] cursor-pointer"
+          disabled={items.length === 0}
+          className="w-full sm:w-1/2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white font-semibold text-xs active:scale-[0.98] transition shadow-xs min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <Check className="w-4 h-4" />
-          <span>Save Corrections (Update Document)</span>
+          <span>Save Changes</span>
         </button>
       </div>
 
-      {/* Discard Changes Warning Modal */}
-      {showDiscardModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="discard-review-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
-        >
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#EAEAE7] p-6 shadow-2xl text-left space-y-4">
-            <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
-              <AlertTriangle className="w-6 h-6" />
-            </div>
+      {/* Native Accessible Delete Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={showDeleteConfirm}
+        title="Delete this meal?"
+        description={`Remove "${title || meal.title}" (${totals.calories} kcal) from your diary permanently?`}
+        confirmLabel="Delete Meal"
+        cancelLabel="Keep"
+        destructive
+        onConfirm={() => {
+          setShowDeleteConfirm(false);
+          onDeleteMeal(meal.id);
+        }}
+        onCancel={() => setShowDeleteConfirm(false)}
+      />
 
-            <div>
-              <h4 id="discard-review-title" className="text-base font-bold text-[#171717]">
-                Discard Meal Changes?
-              </h4>
-              <p className="text-xs text-[#777777] mt-1 leading-relaxed">
-                You have modified food portions or details in this meal. Discarding will revert to the saved document.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowDiscardModal(false)}
-                className="flex-1 py-3 rounded-xl bg-[#19B58A] hover:bg-[#159a75] text-white font-semibold text-xs transition min-h-[44px] focus-visible:ring-2 focus-visible:ring-[#19B58A] focus-visible:outline-none cursor-pointer"
-              >
-                Keep Editing
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDiscardModal(false);
-                  onBack();
-                }}
-                className="flex-1 py-3 rounded-xl bg-[#F5F5F3] hover:bg-[#EAEAE7] text-[#DC2626] font-semibold text-xs transition min-h-[44px] focus-visible:ring-2 focus-visible:ring-[#777777] focus-visible:outline-none cursor-pointer"
-              >
-                Discard
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Native Accessible Discard Changes Dialog */}
+      <ConfirmDialog
+        isOpen={showDiscardModal}
+        title="Discard meal changes?"
+        description="You have modified food portions or details in this meal. Discarding will revert to the saved record."
+        confirmLabel="Discard"
+        cancelLabel="Keep Editing"
+        destructive
+        onConfirm={() => {
+          setShowDiscardModal(false);
+          onBack();
+        }}
+        onCancel={() => setShowDiscardModal(false)}
+      />
     </div>
   );
 };

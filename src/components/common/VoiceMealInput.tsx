@@ -290,43 +290,41 @@ export const VoiceMealInput: React.FC<VoiceMealInputProps> = ({
     setError(null);
 
     try {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64Audio = reader.result as string;
-        const res = await fetch('/api/transcribe-voice', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            audio: base64Audio,
-            mimeType: mimeType || 'audio/webm',
-          }),
+      const base64Audio = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read audio recording.'));
+        reader.readAsDataURL(audioBlob);
+      });
+
+      const res = await fetch('/api/transcribe-voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audio: base64Audio,
+          mimeType: mimeType || 'audio/webm',
+          language,
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Voice transcription is unavailable right now. You can type your meal below.');
+      }
+
+      const data = await res.json();
+      if (data.text) {
+        setTranscript((prev) => {
+          const clean = prev.trim();
+          const addition = data.text.trim();
+          return clean ? `${clean} and ${addition}` : addition;
         });
-
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.error || 'Voice transcription failed.');
-        }
-
-        const data = await res.json();
-        if (data.text) {
-          setTranscript((prev) => {
-            const clean = prev.trim();
-            const addition = data.text.trim();
-            return clean ? `${clean} and ${addition}` : addition;
-          });
-        }
-        setIsTranscribingServer(false);
-      };
-
-      reader.onerror = () => {
-        setError('Failed to process audio recording.');
-        setIsTranscribingServer(false);
-      };
-
-      reader.readAsDataURL(audioBlob);
-    } catch (err: any) {
+      }
+    } catch (err: unknown) {
       console.error('Audio transcription error:', err);
-      setError(err.message || 'Could not transcribe speech.');
+      const msg = err instanceof Error ? err.message : 'Could not transcribe speech.';
+      setError(msg);
+    } finally {
       setIsTranscribingServer(false);
     }
   };
@@ -397,230 +395,55 @@ export const VoiceMealInput: React.FC<VoiceMealInputProps> = ({
   const isRecordingActive = isListening || isMediaRecording;
 
   return (
-    <div className="w-full bg-white rounded-2xl border border-[#EAEAE7] p-4 sm:p-5 shadow-xs">
-      {/* Top Header: Voice Engine & Language */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5 pb-3 border-b border-[#EAEAE7]">
+    <div className="w-full bg-card rounded-2xl border border-line p-4 sm:p-5 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+      {/* Top Header: Status & Language */}
+      <div className="flex items-center justify-between gap-2 mb-3.5 pb-3 border-b border-line">
         <div className="flex items-center gap-2">
           <div
-            className={`w-2.5 h-2.5 rounded-full ${
-              isRecordingActive
-                ? 'bg-red-500 animate-ping'
-                : 'bg-[#0B8062]'
+            className={`w-2 h-2 rounded-full ${
+              isRecordingActive ? 'bg-red-500 animate-ping' : 'bg-accent'
             }`}
           />
-          <span className="text-xs font-semibold text-[#171717]">
+          <span className="text-xs font-semibold text-ink">
             {isRecordingActive
-              ? `Recording (${formatTime(duration)})`
+              ? `Listening (${formatTime(duration)})`
               : isTranscribingServer
-              ? 'Transcribing audio with Gemini...'
-              : 'Voice Food Entry'}
+              ? 'Transcribing audio...'
+              : 'Describe or Speak Your Meal'}
           </span>
         </div>
 
-        {/* Engine and Language Controls */}
-        <div className="flex items-center gap-1.5">
-          {/* Engine Selector */}
-          <div className="flex items-center bg-[#F5F5F3] p-0.5 rounded-lg border border-[#EAEAE7] text-[11px]">
-            <button
-              type="button"
-              onClick={() => {
-                setVoiceEngine('speech_api');
-                setError(null);
-              }}
-              className={`px-2 py-0.5 rounded font-medium transition cursor-pointer ${
-                voiceEngine === 'speech_api'
-                  ? 'bg-white text-[#171717] shadow-2xs font-semibold'
-                  : 'text-[#6B6B6B] hover:text-[#171717]'
-              }`}
-              title="Browser Live Speech"
-            >
-              Live
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setVoiceEngine('gemini_audio');
-                setError(null);
-              }}
-              className={`px-2 py-0.5 rounded font-medium transition cursor-pointer ${
-                voiceEngine === 'gemini_audio'
-                  ? 'bg-white text-[#171717] shadow-2xs font-semibold'
-                  : 'text-[#6B6B6B] hover:text-[#171717]'
-              }`}
-              title="Gemini AI Audio Transcription"
-            >
-              Gemini AI
-            </button>
-          </div>
-
-          {/* Language selector */}
-          <div className="flex items-center bg-[#F5F5F3] p-0.5 rounded-lg border border-[#EAEAE7] text-[11px]">
-            <button
-              type="button"
-              onClick={() => setLanguage('en-US')}
-              className={`px-1.5 py-0.5 rounded font-medium transition cursor-pointer ${
-                language === 'en-US'
-                  ? 'bg-white text-[#171717] shadow-2xs font-semibold'
-                  : 'text-[#6B6B6B] hover:text-[#171717]'
-              }`}
-            >
-              EN
-            </button>
-            <button
-              type="button"
-              onClick={() => setLanguage('ne-NP')}
-              className={`px-1.5 py-0.5 rounded font-medium transition cursor-pointer ${
-                language === 'ne-NP'
-                  ? 'bg-white text-[#171717] shadow-2xs font-semibold'
-                  : 'text-[#6B6B6B] hover:text-[#171717]'
-              }`}
-            >
-              नेपाली
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Mic Recording Area */}
-      <div className="flex flex-col items-center justify-center py-4 px-2 bg-[#F5F5F3]/70 rounded-xl mb-4 text-center">
-        {/* Pulsing Mic Button */}
-        <div className="relative mb-3">
-          {isRecordingActive && (
-            <div className="absolute inset-0 -m-3 rounded-full bg-[#0B8062]/20 animate-ping pointer-events-none" />
-          )}
+        {/* Language selector (no internal engine jargon) */}
+        <div className="flex items-center bg-subtle p-0.5 rounded-lg border border-line text-[11px]">
           <button
             type="button"
-            onClick={handleToggleListening}
-            className={`relative z-10 w-16 h-16 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer shadow-md ${
-              isRecordingActive
-                ? 'bg-red-500 hover:bg-red-600 text-white scale-105 ring-4 ring-red-200'
-                : 'bg-[#0B8062] hover:bg-[#096e54] text-white active:scale-95 ring-4 ring-[#0B8062]/15'
+            onClick={() => setLanguage('en-US')}
+            aria-pressed={language === 'en-US'}
+            className={`px-2 py-0.5 rounded font-medium transition cursor-pointer ${
+              language === 'en-US'
+                ? 'bg-card text-ink shadow-2xs font-semibold'
+                : 'text-ink-muted hover:text-ink'
             }`}
-            aria-label={isRecordingActive ? 'Stop speaking' : 'Start speaking'}
           >
-            {isRecordingActive ? (
-              <MicOff className="w-7 h-7" />
-            ) : (
-              <Mic className="w-7 h-7" />
-            )}
+            EN
           </button>
-        </div>
-
-        {/* Audio Wave Visualizer */}
-        {isRecordingActive ? (
-          <div className="flex items-center gap-1 h-6 my-1">
-            <span className="w-1 bg-[#0B8062] rounded-full animate-bounce [animation-delay:0.1s] h-3" />
-            <span className="w-1 bg-[#0B8062] rounded-full animate-bounce [animation-delay:0.3s] h-5" />
-            <span className="w-1 bg-[#0B8062] rounded-full animate-bounce [animation-delay:0.2s] h-6" />
-            <span className="w-1 bg-[#0B8062] rounded-full animate-bounce [animation-delay:0.4s] h-4" />
-            <span className="w-1 bg-[#0B8062] rounded-full animate-bounce [animation-delay:0.15s] h-5" />
-            <span className="w-1 bg-[#0B8062] rounded-full animate-bounce [animation-delay:0.35s] h-3" />
-          </div>
-        ) : (
-          <p className="text-xs font-semibold text-[#171717] mb-0.5">
-            {voiceEngine === 'gemini_audio' ? 'Tap to record voice clip with Gemini AI' : 'Tap microphone to speak your meal'}
-          </p>
-        )}
-
-        <p className="text-[11px] text-[#6B6B6B] max-w-xs">
-          {isRecordingActive
-            ? 'Speaking... Mention foods & portions (e.g. "2 rotis and 1 bowl dal"). Tap mic again when finished.'
-            : isTranscribingServer
-            ? 'Gemini is processing your spoken audio...'
-            : 'Speak naturally in English or Nepali. The AI will convert speech to text.'}
-        </p>
-
-        {/* Alternative Voice Memo Upload button for preview iframe restrictions */}
-        <div className="mt-3 flex items-center gap-2">
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#EAEAE7] hover:border-[#0B8062] text-[11px] font-semibold text-[#171717] transition cursor-pointer shadow-2xs"
+            onClick={() => setLanguage('ne-NP')}
+            aria-pressed={language === 'ne-NP'}
+            className={`px-2 py-0.5 rounded font-medium transition cursor-pointer ${
+              language === 'ne-NP'
+                ? 'bg-card text-ink shadow-2xs font-semibold'
+                : 'text-ink-muted hover:text-ink'
+            }`}
           >
-            <Upload className="w-3.5 h-3.5 text-[#0B8062]" />
-            <span>Upload or Record Audio Memo</span>
+            नेपाली
           </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="audio/*"
-            onChange={handleAudioFileUpload}
-            className="hidden"
-            aria-label="Upload audio file"
-          />
         </div>
       </div>
 
-      {/* Permission / Iframe Helper Banner */}
-      {permissionBlocked && (
-        <div className="mb-3.5 p-3.5 bg-amber-50 border border-amber-200 rounded-xl space-y-2 text-xs text-amber-900">
-          <div className="flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <strong className="block font-semibold">Microphone Permission Restricted in Preview Frame</strong>
-              <p className="text-[11px] text-amber-800 mt-0.5">
-                Browsers restrict live microphone access inside embedded iframes. You can easily:
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2 pt-1 pl-6">
-            <a
-              href={window.location.href}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B8062] text-white font-semibold text-xs transition cursor-pointer hover:bg-[#096e54]"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Open in Full Tab (Allows Mic)</span>
-            </a>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 font-semibold text-xs cursor-pointer hover:bg-amber-100/50"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Use Audio Memo Upload</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Error Banner */}
-      {error && !permissionBlocked && (
-        <div className="mb-3 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-700">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <span>{error}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="text-red-500 hover:text-red-700 font-semibold cursor-pointer"
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {/* Transcribed Text Field */}
-      <div className="space-y-1.5 mb-3.5">
-        <div className="flex items-center justify-between text-xs">
-          <label htmlFor="voice-transcript" className="font-semibold text-[#171717] flex items-center gap-1.5">
-            <FileText className="w-3.5 h-3.5 text-[#0B8062]" />
-            <span>Spoken Meal Transcript (Editable)</span>
-          </label>
-          {transcript && (
-            <button
-              type="button"
-              onClick={handleClear}
-              className="text-[11px] text-[#6B6B6B] hover:text-[#171717] flex items-center gap-1 cursor-pointer"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Clear</span>
-            </button>
-          )}
-        </div>
-
+      {/* Streamlined Input + Inline Mic Action */}
+      <div className="space-y-3 mb-4">
         <div className="relative">
           <textarea
             id="voice-transcript"
@@ -630,54 +453,134 @@ export const VoiceMealInput: React.FC<VoiceMealInputProps> = ({
             onChange={(e) => setTranscript(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
-            className="w-full px-3.5 py-2.5 bg-white border border-[#EAEAE7] focus:border-[#0B8062] focus:ring-2 focus:ring-[#0B8062]/15 rounded-xl text-sm text-[#171717] placeholder:text-[#6B6B6B]/60 outline-hidden transition resize-none leading-relaxed"
+            aria-label="Describe what you ate"
+            className="w-full px-3.5 py-3 pr-14 bg-subtle border border-line focus:border-accent focus:bg-card rounded-xl text-sm text-ink placeholder:text-ink-muted/70 focus:outline-none transition resize-none leading-relaxed"
           />
 
-          {interimText && (
-            <div className="mt-1 px-2.5 py-1 bg-[#E4F6EF] rounded-lg text-[11px] text-[#0B8062] flex items-center gap-1.5 animate-pulse">
-              <Radio className="w-3 h-3 text-[#0B8062] shrink-0" />
-              <span className="font-medium italic">Hearing: "{interimText}"</span>
-            </div>
+          {/* Compact Integrated Microphone Button */}
+          <button
+            type="button"
+            onClick={handleToggleListening}
+            className={`absolute right-2.5 bottom-2.5 w-10 h-10 rounded-xl flex items-center justify-center transition cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+              isRecordingActive
+                ? 'bg-red-500 hover:bg-red-600 text-white'
+                : 'bg-accent hover:bg-accent-hover text-white'
+            }`}
+            aria-label={isRecordingActive ? 'Stop voice recording' : 'Start speaking meal'}
+            title={isRecordingActive ? 'Stop recording' : 'Speak your meal'}
+          >
+            {isRecordingActive ? (
+              <MicOff className="w-4 h-4 stroke-[2]" />
+            ) : (
+              <Mic className="w-4 h-4 stroke-[2]" />
+            )}
+          </button>
+        </div>
+
+        {/* Utility Row: Audio Memo Upload & Clear */}
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 text-ink-muted hover:text-ink transition cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5 text-accent-text stroke-[1.75]" />
+              <span>Upload voice memo</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="audio/*"
+              onChange={handleAudioFileUpload}
+              className="hidden"
+              aria-label="Upload audio file"
+            />
+          </div>
+
+          {transcript && (
+            <button
+              type="button"
+              onClick={handleClear}
+              className="text-ink-muted hover:text-ink flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Clear</span>
+            </button>
           )}
         </div>
+
+        {interimText && (
+          <div className="px-2.5 py-1.5 bg-accent-soft rounded-lg text-[11px] text-accent-text flex items-center gap-1.5">
+            <Radio className="w-3 h-3 shrink-0" />
+            <span className="font-medium italic">Hearing: "{interimText}"</span>
+          </div>
+        )}
       </div>
 
-      {/* PRIMARY ACTION BUTTON: "PRESS ENTRY" */}
-      <div className="space-y-2">
-        <button
-          type="button"
-          onClick={handlePressEntry}
-          disabled={isConverting || (!transcript.trim() && !interimText.trim())}
-          className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#0B8062] hover:bg-[#096e54] disabled:bg-[#0B8062]/40 text-white font-semibold text-sm transition-all duration-200 cursor-pointer shadow-xs active:scale-[0.99] min-h-[46px]"
-          aria-label="Press Entry and calculate meal nutrition"
-        >
-          {isConverting ? (
-            <>
-              <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-              <span>Calculating Meal Nutrition...</span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="w-4 h-4 text-emerald-200" />
-              <span className="tracking-wide">Press Entry &amp; Convert</span>
-              <ArrowRight className="w-4 h-4 ml-0.5" />
-            </>
-          )}
-        </button>
+      {/* Permission Helper Banner */}
+      {permissionBlocked && (
+        <div className="mb-3.5 p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-2 text-xs text-amber-900">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <strong className="block font-semibold">Microphone access unavailable</strong>
+              <p className="text-[11px] mt-0.5">
+                You can type your meal directly above, upload a voice memo, or open in a full browser tab.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
-        <p className="text-[10px] text-center text-[#6B6B6B]">
-          Press Enter or tap above to calculate calories, macronutrients &amp; portions.
-        </p>
-      </div>
+      {/* Error Banner */}
+      {error && !permissionBlocked && (
+        <div className="mb-3 p-3 bg-danger-soft border border-line rounded-xl flex items-start gap-2.5 text-xs text-danger-text">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="font-semibold cursor-pointer px-1"
+            aria-label="Dismiss error"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* Primary Analyze Action */}
+      <button
+        type="button"
+        onClick={handlePressEntry}
+        disabled={isConverting || isTranscribingServer || (!transcript.trim() && !interimText.trim())}
+        className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-45 text-white font-semibold text-xs sm:text-sm transition cursor-pointer shadow-xs active:scale-[0.99] min-h-[46px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        aria-label="Analyze meal nutrition"
+      >
+        {isConverting ? (
+          <>
+            <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+            <span>Analyzing Meal...</span>
+          </>
+        ) : (
+          <>
+            <Sparkles className="w-4 h-4 stroke-[2]" />
+            <span>Analyze Meal</span>
+            <ArrowRight className="w-4 h-4 stroke-[2]" />
+          </>
+        )}
+      </button>
 
       {/* Quick Meal Starters */}
       {!compact && (
-        <div className="mt-4 pt-3.5 border-t border-[#EAEAE7]">
-          <span className="text-[11px] font-semibold text-[#6B6B6B] block mb-2">
-            Try saying or tap to prefill:
+        <div className="mt-4 pt-3.5 border-t border-line">
+          <span className="text-[11px] font-medium text-ink-muted block mb-2">
+            Quick examples:
           </span>
           <div className="flex flex-wrap gap-1.5">
-            {sampleVoicePrompts.map((prompt, idx) => (
+            {sampleVoicePrompts.slice(0, 4).map((prompt, idx) => (
               <button
                 key={idx}
                 type="button"
@@ -685,9 +588,9 @@ export const VoiceMealInput: React.FC<VoiceMealInputProps> = ({
                   setTranscript(prompt);
                   if (textareaRef.current) textareaRef.current.focus();
                 }}
-                className="text-left text-[11px] px-2.5 py-1 rounded-lg bg-[#F5F5F3] hover:bg-[#EAEAE7] text-[#171717] border border-[#EAEAE7] transition cursor-pointer active:scale-98 line-clamp-1 max-w-full"
+                className="text-left text-[11px] px-2.5 py-1.5 rounded-lg bg-subtle hover:bg-elevated text-ink border border-line transition cursor-pointer line-clamp-1 max-w-full"
               >
-                "{prompt}"
+                {prompt}
               </button>
             ))}
           </div>

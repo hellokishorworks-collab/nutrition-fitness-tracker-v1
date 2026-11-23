@@ -1,12 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { WaterLog, WaterUnit } from '../../types';
 import { DateNavigator } from '../common/DateNavigator';
-import { Droplets, Plus, Trash2, ArrowLeft, Check, Edit2, Settings, Info, X } from 'lucide-react';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { WaterGlassVisual } from '../common/BotanicalArt';
+import { VISUAL_ASSETS } from '../../config/assets';
+import { Droplets, Plus, Trash2, ArrowLeft, Edit2, Settings, Info, X } from 'lucide-react';
 import { convertWaterToMl, convertMlToUnit, WATER_UNIT_CONVERSIONS } from '../../utils/progressiveOverload';
+import { getCurrentTimeString, NEPAL_TIMEZONE } from '../../utils/nepalTime';
 
 interface WaterTrackerScreenProps {
   selectedDate: string;
   onSelectDate: (date: string) => void;
+  timezone?: string;
   waterLogs: WaterLog[];
   waterTargetMl: number;
   onAddWater: (log: Omit<WaterLog, 'id' | 'userId'>) => void;
@@ -19,6 +24,7 @@ interface WaterTrackerScreenProps {
 export const WaterTrackerScreen: React.FC<WaterTrackerScreenProps> = ({
   selectedDate,
   onSelectDate,
+  timezone = NEPAL_TIMEZONE,
   waterLogs,
   waterTargetMl = 3000,
   onAddWater,
@@ -27,14 +33,10 @@ export const WaterTrackerScreen: React.FC<WaterTrackerScreenProps> = ({
   onUpdateWaterTarget,
   onBack,
 }) => {
-  // Input form state
   const [inputAmount, setInputAmount] = useState('');
   const [selectedUnit, setSelectedUnit] = useState<WaterUnit>('ml');
   const [inputNotes, setInputNotes] = useState('');
-  const [inputTime, setInputTime] = useState(() => {
-    const d = new Date();
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  });
+  const [inputTime, setInputTime] = useState(() => getCurrentTimeString(timezone));
 
   // Edit entry modal state
   const [editingLog, setEditingLog] = useState<WaterLog | null>(null);
@@ -42,12 +44,40 @@ export const WaterTrackerScreen: React.FC<WaterTrackerScreenProps> = ({
   const [editUnit, setEditUnit] = useState<WaterUnit>('ml');
   const [editTime, setEditTime] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const editDialogRef = useRef<HTMLDialogElement>(null);
 
   // Target customization state
   const [isEditingTarget, setIsEditingTarget] = useState(false);
   const [customTargetInput, setCustomTargetInput] = useState(String(waterTargetMl));
+  const [targetError, setTargetError] = useState<string | null>(null);
+  const targetDialogRef = useRef<HTMLDialogElement>(null);
 
-  const dayLogs = waterLogs.filter((w) => w.date === selectedDate);
+  // Delete confirmation state
+  const [logPendingDelete, setLogPendingDelete] = useState<WaterLog | null>(null);
+
+  useEffect(() => {
+    const dialog = targetDialogRef.current;
+    if (!dialog) return;
+    if (isEditingTarget) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [isEditingTarget]);
+
+  useEffect(() => {
+    const dialog = editDialogRef.current;
+    if (!dialog) return;
+    if (editingLog) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [editingLog]);
+
+  const dayLogs = waterLogs
+    .filter((w) => w.date === selectedDate)
+    .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
   const totalMl = dayLogs.reduce((acc, w) => acc + (w.amountMl || 0), 0);
   const percent = waterTargetMl > 0 ? Math.min(Math.round((totalMl / waterTargetMl) * 100), 150) : 0;
 
@@ -62,25 +92,23 @@ export const WaterTrackerScreen: React.FC<WaterTrackerScreenProps> = ({
       amountMl: standardizedMl,
       reportedAmount: numericAmount,
       reportedUnit: selectedUnit,
-      time: inputTime || '12:00',
+      time: inputTime || getCurrentTimeString(timezone),
       notes: inputNotes.trim() || undefined,
     });
 
     setInputAmount('');
     setInputNotes('');
+    setInputTime(getCurrentTimeString(timezone));
   };
 
   const handleQuickAdd = (presetAmount: number, presetUnit: WaterUnit, note?: string) => {
     const standardizedMl = convertWaterToMl(presetAmount, presetUnit);
-    const d = new Date();
-    const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-
     onAddWater({
       date: selectedDate,
       amountMl: standardizedMl,
       reportedAmount: presetAmount,
       reportedUnit: presetUnit,
-      time: timeStr,
+      time: getCurrentTimeString(timezone),
       notes: note,
     });
   };
@@ -118,30 +146,38 @@ export const WaterTrackerScreen: React.FC<WaterTrackerScreenProps> = ({
   const handleSaveTarget = (e: React.FormEvent) => {
     e.preventDefault();
     const val = parseInt(customTargetInput, 10);
-    if (!isNaN(val) && val >= 500 && val <= 8000 && onUpdateWaterTarget) {
-      onUpdateWaterTarget(val);
-      setIsEditingTarget(false);
+    if (isNaN(val) || val < 500 || val > 8000) {
+      setTargetError('Please enter a daily target between 500 ml and 8,000 ml.');
+      return;
     }
+    setTargetError(null);
+    if (onUpdateWaterTarget) {
+      onUpdateWaterTarget(val);
+    }
+    setIsEditingTarget(false);
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-4 pb-28">
+    <div className="max-w-2xl mx-auto px-4 py-4 pb-safe-nav space-y-4">
       {/* Top Header */}
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between">
         <button
+          type="button"
           onClick={onBack}
-          className="flex items-center gap-1.5 text-xs text-[#777777] hover:text-[#171717] transition cursor-pointer"
+          className="flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink transition cursor-pointer py-1.5"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Dashboard</span>
+          <span>Today</span>
         </button>
-        <span className="text-base font-semibold text-[#171717]">Hydration Tracker</span>
+        <h1 className="font-serif-display text-lg font-bold text-ink">Hydration Tracker</h1>
         <button
+          type="button"
           onClick={() => {
             setCustomTargetInput(String(waterTargetMl));
+            setTargetError(null);
             setIsEditingTarget(true);
           }}
-          className="flex items-center gap-1 text-xs text-[#19B58A] hover:text-[#159a75] transition font-medium cursor-pointer"
+          className="flex items-center gap-1 text-xs text-accent-text hover:underline transition font-semibold cursor-pointer py-1.5"
           title="Adjust personal water target"
         >
           <Settings className="w-3.5 h-3.5" />
@@ -149,174 +185,119 @@ export const WaterTrackerScreen: React.FC<WaterTrackerScreenProps> = ({
         </button>
       </div>
 
-      <DateNavigator selectedDate={selectedDate} onSelectDate={onSelectDate} />
+      <DateNavigator selectedDate={selectedDate} onSelectDate={onSelectDate} timezone={timezone} />
 
-      {/* Target Customization Modal */}
-      {isEditingTarget && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-[#EAEAE7] rounded-2xl p-5 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[#EAEAE7] pb-3">
-              <h3 className="text-sm font-semibold text-[#171717] flex items-center gap-2">
-                <Settings className="w-4 h-4 text-[#19B58A]" />
-                <span>Configure Daily Hydration Target</span>
-              </h3>
-              <button
-                onClick={() => setIsEditingTarget(false)}
-                className="text-[#777777] hover:text-[#171717] p-1 cursor-pointer"
+      {/* Main Water Progress Card with Chilled Glass Visual */}
+      <div className="kio-card p-5">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5 mb-2">
+              <span
+                className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0"
+                style={{ backgroundColor: 'var(--hydration-soft)', color: 'var(--hydration-blue)' }}
               >
-                <X className="w-4 h-4" />
-              </button>
+                <Droplets className="w-4 h-4" />
+              </span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                Daily Fluid Intake
+              </span>
             </div>
 
-            {/* Scientific Educational Context */}
-            <div className="bg-[#E4F6EF] border border-[#19B58A]/30 rounded-xl p-3 text-[11px] text-[#171717] leading-relaxed flex items-start gap-2">
-              <Info className="w-4 h-4 text-[#19B58A] shrink-0 mt-0.5" />
-              <p>
-                Fluid needs vary according to body size, ambient climate, humidity, physical movement, and dietary salt. While 2.5L–3.5L is a common reference range, there is no universal number medically mandated for every individual. Set what aligns with your routine and comfort.
-              </p>
-            </div>
-
-            <form onSubmit={handleSaveTarget} className="space-y-4">
+            {dayLogs.length === 0 ? (
               <div>
-                <label className="block text-xs font-semibold text-[#171717] mb-1.5">
-                  Daily Water Target (ml)
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min="500"
-                    max="8000"
-                    step="50"
-                    value={customTargetInput}
-                    onChange={(e) => setCustomTargetInput(e.target.value)}
-                    className="flex-1 bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3.5 py-2.5 text-sm text-[#171717] focus:outline-none focus:border-[#19B58A] tabular-nums"
-                  />
-                  <span className="text-xs font-semibold text-[#777777]">ml</span>
+                <div className="text-2xl md:text-3xl font-extrabold text-ink-muted tabular-nums">
+                  0 <span className="text-sm font-normal text-ink-muted">/ {waterTargetMl} ml</span>
                 </div>
-                <div className="flex gap-2 mt-2">
-                  {[2000, 2500, 3000, 3500].map((quick) => (
-                    <button
-                      key={quick}
-                      type="button"
-                      onClick={() => setCustomTargetInput(String(quick))}
-                      className="px-2.5 py-1 text-[11px] font-medium rounded-lg bg-[#F5F5F3] hover:bg-[#EAEAE7] text-[#171717] transition cursor-pointer"
-                    >
-                      {quick / 1000}L
-                    </button>
-                  ))}
+                <p className="text-xs text-ink-muted mt-1">
+                  No fluid entries recorded for this date yet.
+                </p>
+              </div>
+            ) : (
+              <div>
+                <div className="text-3xl md:text-4xl font-extrabold text-ink tabular-nums leading-none">
+                  {totalMl}{' '}
+                  <span className="text-sm font-normal text-ink-muted">/ {waterTargetMl} ml</span>
                 </div>
+                <p className="text-xs text-ink-muted mt-1.5 font-medium">
+                  {totalMl >= waterTargetMl
+                    ? 'Daily hydration target reached'
+                    : `${waterTargetMl - totalMl} ml remaining to target (${Math.min(percent, 100)}%)`}
+                </p>
               </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsEditingTarget(false)}
-                  className="flex-1 py-2.5 rounded-xl bg-[#F5F5F3] hover:bg-[#EAEAE7] text-[#777777] text-xs font-semibold transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-[#19B58A] hover:bg-[#159a75] text-white text-xs font-semibold transition shadow-sm cursor-pointer"
-                >
-                  Save Target
-                </button>
-              </div>
-            </form>
+            )}
           </div>
-        </div>
-      )}
 
-      {/* Main Water Progress Card */}
-      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-5 mb-5 shadow-[0_1px_3px_rgba(0,0,0,0.02)] text-center">
-        <div className="w-14 h-14 rounded-2xl bg-[#E4F6EF] flex items-center justify-center text-[#19B58A] mx-auto mb-3">
-          <Droplets className="w-7 h-7" />
-        </div>
-
-        {dayLogs.length === 0 ? (
-          <div>
-            <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-[#F5F5F3] text-[#777777] mb-2 inline-block">
-              Not Logged Today
-            </span>
-            <div className="text-2xl md:text-3xl font-bold text-[#777777] mt-1 tabular-nums">
-              0 <span className="text-sm font-normal text-[#999999]">/ {waterTargetMl} ml</span>
-            </div>
-            <p className="text-xs text-[#999999] mt-1">
-              No fluid entries recorded for this date.
-            </p>
-          </div>
-        ) : (
-          <div>
-            <span className="text-3xl md:text-4xl font-bold text-[#171717] tabular-nums">
-              {totalMl} <span className="text-sm font-normal text-[#777777]">/ {waterTargetMl} ml</span>
-            </span>
-            <p className="text-xs text-[#777777] mt-1 font-medium">
-              {totalMl >= waterTargetMl
-                ? 'Daily hydration target reached!'
-                : `${waterTargetMl - totalMl} ml remaining to hit target`}
-            </p>
-
-            {/* Progress Bar */}
-            <div className="w-full bg-[#EAEAE7] rounded-full h-2.5 mt-4 overflow-hidden">
-              <div
-                className="bg-[#19B58A] h-full rounded-full transition-all duration-500"
-                style={{ width: `${Math.min(percent, 100)}%` }}
+          <div className="flex flex-col items-center shrink-0">
+            <div className="relative flex items-center justify-center">
+              <img
+                src={VISUAL_ASSETS.hydration.waterGlass}
+                alt="Chilled glass of water"
+                loading="lazy"
+                width={54}
+                height={76}
+                className="w-12 h-17 object-contain drop-shadow-xs hidden sm:block"
               />
+              <div className="sm:hidden">
+                <WaterGlassVisual percent={Math.min(percent, 100)} size="lg" />
+              </div>
             </div>
+            <span
+              className="text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums mt-1"
+              style={{ backgroundColor: 'var(--hydration-soft)', color: 'var(--hydration-blue)' }}
+            >
+              {Math.min(percent, 100)}%
+            </span>
           </div>
-        )}
+        </div>
+
+        <div
+          className="w-full rounded-full h-2.5 mt-4 overflow-hidden"
+          style={{ backgroundColor: 'var(--track-bg)' }}
+        >
+          <div
+            className="h-full rounded-full transition-all duration-500"
+            style={{
+              width: `${Math.min(percent, 100)}%`,
+              backgroundColor: 'var(--hydration-blue)',
+            }}
+          />
+        </div>
       </div>
 
       {/* Quick Add Presets */}
-      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 mb-5 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-        <span className="text-xs font-semibold uppercase tracking-wider text-[#777777] block mb-3">
-          Quick Hydration Presets
-        </span>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
-          <button
-            onClick={() => handleQuickAdd(1, 'glasses', 'Household glass of water')}
-            className="flex flex-col items-center justify-center p-3 rounded-xl bg-[#F5F5F3] border border-[#EAEAE7] hover:border-[#19B58A] active:scale-95 transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4 text-[#19B58A] mb-1" />
-            <span className="text-xs font-semibold text-[#171717] tabular-nums">1 Glass</span>
-            <span className="text-[10px] text-[#777777]">~250 ml</span>
-          </button>
-
-          <button
-            onClick={() => handleQuickAdd(1, 'cups', 'Standard cup')}
-            className="flex flex-col items-center justify-center p-3 rounded-xl bg-[#F5F5F3] border border-[#EAEAE7] hover:border-[#19B58A] active:scale-95 transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4 text-[#19B58A] mb-1" />
-            <span className="text-xs font-semibold text-[#171717] tabular-nums">1 Cup</span>
-            <span className="text-[10px] text-[#777777]">240 ml</span>
-          </button>
-
-          <button
-            onClick={() => handleQuickAdd(500, 'ml', 'Small water bottle')}
-            className="flex flex-col items-center justify-center p-3 rounded-xl bg-[#F5F5F3] border border-[#EAEAE7] hover:border-[#19B58A] active:scale-95 transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4 text-[#19B58A] mb-1" />
-            <span className="text-xs font-semibold text-[#171717] tabular-nums">500 ml</span>
-            <span className="text-[10px] text-[#777777]">Small bottle</span>
-          </button>
-
-          <button
-            onClick={() => handleQuickAdd(1, 'l', 'Full sports bottle / jug')}
-            className="flex flex-col items-center justify-center p-3 rounded-xl bg-[#F5F5F3] border border-[#EAEAE7] hover:border-[#19B58A] active:scale-95 transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4 text-[#19B58A] mb-1" />
-            <span className="text-xs font-semibold text-[#171717] tabular-nums">1 Liter</span>
-            <span className="text-[10px] text-[#777777]">1000 ml</span>
-          </button>
+      <div className="kio-card rounded-2xl p-4 space-y-4">
+        <div>
+          <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted block mb-3">
+            Quick Hydration Presets
+          </span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {[
+              { amount: 1, unit: 'glasses' as WaterUnit, title: '1 Glass', sub: '~250 ml', note: 'Household glass of water' },
+              { amount: 1, unit: 'cups' as WaterUnit, title: '1 Cup', sub: '240 ml', note: 'Standard cup' },
+              { amount: 500, unit: 'ml' as WaterUnit, title: '500 ml', sub: 'Small bottle', note: 'Small water bottle' },
+              { amount: 1, unit: 'l' as WaterUnit, title: '1 Liter', sub: '1000 ml', note: 'Full sports bottle / jug' },
+            ].map((preset) => (
+              <button
+                key={preset.title}
+                type="button"
+                onClick={() => handleQuickAdd(preset.amount, preset.unit, preset.note)}
+                className="flex flex-col items-center justify-center p-3 rounded-xl bg-subtle border border-line hover:border-accent active:scale-95 transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4 text-accent-text mb-1" />
+                <span className="text-xs font-semibold text-ink tabular-nums">{preset.title}</span>
+                <span className="text-[10px] text-ink-muted">{preset.sub}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Custom Input with Units Selector */}
-        <form onSubmit={handleCustomSubmit} className="space-y-3 pt-3 border-t border-[#EAEAE7]">
+        <form onSubmit={handleCustomSubmit} className="space-y-3 pt-3 border-t border-line">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[#777777] uppercase tracking-wider">
+            <span className="text-[11px] font-semibold text-ink-muted uppercase tracking-wider">
               Custom Amount &amp; Unit
             </span>
-            <span className="text-[11px] text-[#999999]">
+            <span className="text-[11px] text-ink-muted tabular-nums">
               Logged at {inputTime}
             </span>
           </div>
@@ -331,7 +312,8 @@ export const WaterTrackerScreen: React.FC<WaterTrackerScreenProps> = ({
                 value={inputAmount}
                 onChange={(e) => setInputAmount(e.target.value)}
                 placeholder="Quantity (e.g. 350)"
-                className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3.5 py-2 text-xs text-[#171717] placeholder-[#999999] focus:outline-none focus:border-[#19B58A] tabular-nums"
+                aria-label="Water quantity"
+                className="w-full bg-subtle border border-line rounded-xl px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted/70 focus:outline-none focus:border-accent focus:bg-card tabular-nums"
                 required
               />
             </div>
@@ -340,7 +322,8 @@ export const WaterTrackerScreen: React.FC<WaterTrackerScreenProps> = ({
               <select
                 value={selectedUnit}
                 onChange={(e) => setSelectedUnit(e.target.value as WaterUnit)}
-                className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3 py-2 text-xs text-[#171717] focus:outline-none focus:border-[#19B58A]"
+                aria-label="Water unit"
+                className="w-full bg-subtle border border-line rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:border-accent focus:bg-card"
               >
                 {Object.entries(WATER_UNIT_CONVERSIONS).map(([unitKey, info]) => (
                   <option key={unitKey} value={unitKey}>
@@ -355,14 +338,15 @@ export const WaterTrackerScreen: React.FC<WaterTrackerScreenProps> = ({
                 type="time"
                 value={inputTime}
                 onChange={(e) => setInputTime(e.target.value)}
-                className="bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-2.5 py-2 text-xs text-[#171717] focus:outline-none focus:border-[#19B58A]"
+                aria-label="Time logged"
+                className="bg-subtle border border-line rounded-xl px-2.5 py-2 text-xs text-ink focus:outline-none focus:border-accent focus:bg-card"
               />
               <button
                 type="submit"
                 disabled={!inputAmount}
-                className="flex-1 px-4 py-2 bg-[#19B58A] hover:bg-[#159a75] disabled:opacity-50 text-white font-semibold text-xs rounded-xl transition cursor-pointer shadow-sm"
+                className="flex-1 px-4 py-2 bg-accent hover:bg-accent-hover disabled:opacity-50 text-white font-semibold text-xs rounded-xl transition cursor-pointer shadow-xs"
               >
-                Log Water
+                Log
               </button>
             </div>
           </div>
@@ -372,25 +356,23 @@ export const WaterTrackerScreen: React.FC<WaterTrackerScreenProps> = ({
             value={inputNotes}
             onChange={(e) => setInputNotes(e.target.value)}
             placeholder="Optional notes (e.g. coconut water, electrolyte mix, post-walk)"
-            className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3 py-1.5 text-xs text-[#171717] placeholder-[#999999] focus:outline-none focus:border-[#19B58A]"
+            className="w-full bg-subtle border border-line rounded-xl px-3 py-2 text-xs text-ink placeholder:text-ink-muted/70 focus:outline-none focus:border-accent focus:bg-card"
           />
         </form>
       </div>
 
       {/* Water Logs for the Date */}
-      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-[#777777] mb-3">
-          Hydration Log for Date ({dayLogs.length})
-        </h3>
+      <div className="kio-card rounded-2xl p-4">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted mb-3">
+          Hydration Log ({dayLogs.length})
+        </h2>
 
         {dayLogs.length === 0 ? (
           <div className="py-6 text-center">
-            <Droplets className="w-8 h-8 text-[#999999] mx-auto mb-2 opacity-50" />
-            <p className="text-xs text-[#777777] font-medium">
-              Not logged yet for this date.
-            </p>
-            <p className="text-[11px] text-[#999999] mt-1">
-              Use the buttons above to log water intake.
+            <Droplets className="w-7 h-7 text-ink-muted mx-auto mb-2 opacity-50" />
+            <p className="text-xs text-ink font-medium">Not logged yet for this date.</p>
+            <p className="text-[11px] text-ink-muted mt-1">
+              Use the presets or custom form above to record fluid intake.
             </p>
           </div>
         ) : (
@@ -398,41 +380,45 @@ export const WaterTrackerScreen: React.FC<WaterTrackerScreenProps> = ({
             {dayLogs.map((log) => (
               <div
                 key={log.id}
-                className="bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl p-3 flex items-center justify-between group hover:border-[#19B58A]/40 transition"
+                className="bg-subtle border border-line rounded-xl p-3 flex items-center justify-between gap-2 group hover:border-accent/40 transition"
               >
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-[#E4F6EF] flex items-center justify-center text-[#19B58A]">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-accent-soft flex items-center justify-center text-accent-text shrink-0">
                     <Droplets className="w-4 h-4" />
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-[#171717] tabular-nums">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-semibold text-ink tabular-nums">
                         {log.amountMl} ml
                       </span>
                       {log.reportedUnit && log.reportedUnit !== 'ml' && log.reportedAmount && (
-                        <span className="text-[10px] text-[#777777] bg-white px-1.5 py-0.5 rounded border border-[#EAEAE7]">
-                          Reported as {log.reportedAmount} {log.reportedUnit}
+                        <span className="text-[10px] text-ink-muted bg-card px-1.5 py-0.5 rounded border border-line">
+                          {log.reportedAmount} {log.reportedUnit}
                         </span>
                       )}
                     </div>
-                    <span className="text-[10px] text-[#777777] block">
-                      Logged at {log.time}
-                      {log.notes ? ` · "${log.notes}"` : ''}
+                    <span className="text-[10px] text-ink-muted block truncate">
+                      {log.time}
+                      {log.notes ? ` · ${log.notes}` : ''}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
+                    type="button"
                     onClick={() => openEditModal(log)}
-                    className="p-1.5 text-[#777777] hover:text-[#19B58A] rounded-lg hover:bg-white transition cursor-pointer"
+                    className="p-2 text-ink-muted hover:text-accent-text rounded-lg hover:bg-card transition cursor-pointer"
+                    aria-label={`Edit ${log.amountMl} ml water entry`}
                     title="Edit entry"
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
                   <button
-                    onClick={() => onDeleteWaterLog(log.id)}
-                    className="p-1.5 text-[#999999] hover:text-[#DC2626] rounded-lg hover:bg-white transition cursor-pointer"
+                    type="button"
+                    onClick={() => setLogPendingDelete(log)}
+                    className="p-2 text-ink-muted hover:text-danger-text rounded-lg hover:bg-card transition cursor-pointer"
+                    aria-label={`Delete ${log.amountMl} ml water entry`}
                     title="Delete entry"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -444,97 +430,229 @@ export const WaterTrackerScreen: React.FC<WaterTrackerScreenProps> = ({
         )}
       </div>
 
-      {/* Edit Entry Modal */}
-      {editingLog && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-[#EAEAE7] rounded-2xl p-5 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[#EAEAE7] pb-3">
-              <h3 className="text-sm font-semibold text-[#171717] flex items-center gap-2">
-                <Edit2 className="w-4 h-4 text-[#19B58A]" />
-                <span>Edit Water Entry</span>
-              </h3>
-              <button
-                onClick={() => setEditingLog(null)}
-                className="text-[#777777] hover:text-[#171717] p-1 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      {/* Native Target Customization Dialog */}
+      <dialog
+        ref={targetDialogRef}
+        aria-labelledby="water-target-title"
+        onClose={() => setIsEditingTarget(false)}
+        onClick={(e) => {
+          const dialog = targetDialogRef.current;
+          if (!dialog || e.target !== dialog) return;
+          const rect = dialog.getBoundingClientRect();
+          const inside =
+            e.clientX >= rect.left &&
+            e.clientX <= rect.right &&
+            e.clientY >= rect.top &&
+            e.clientY <= rect.bottom;
+          if (!inside) setIsEditingTarget(false);
+        }}
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-card border border-line p-5 shadow-2xl text-left text-ink"
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between border-b border-line pb-3">
+            <h3 id="water-target-title" className="text-sm font-semibold text-ink flex items-center gap-2">
+              <Settings className="w-4 h-4 text-accent-text" />
+              <span>Daily Hydration Target</span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => setIsEditingTarget(false)}
+              aria-label="Close target dialog"
+              className="text-ink-muted hover:text-ink p-1.5 rounded-lg hover:bg-subtle cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="bg-accent-soft border border-accent/25 rounded-xl p-3 text-[11px] text-ink leading-relaxed flex items-start gap-2">
+            <Info className="w-4 h-4 text-accent-text shrink-0 mt-0.5" />
+            <p>
+              Fluid needs vary with body size, climate, humidity, and activity. While 2.5L–3.5L is a common reference range, choose a target that fits your routine and comfort.
+            </p>
+          </div>
+
+          <form onSubmit={handleSaveTarget} className="space-y-4">
+            <div>
+              <label htmlFor="water-target-input" className="block text-xs font-semibold text-ink mb-1.5">
+                Daily Water Target (ml)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="water-target-input"
+                  type="number"
+                  min="500"
+                  max="8000"
+                  step="50"
+                  value={customTargetInput}
+                  onChange={(e) => {
+                    setCustomTargetInput(e.target.value);
+                    setTargetError(null);
+                  }}
+                  className="flex-1 bg-subtle border border-line rounded-xl px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-accent focus:bg-card tabular-nums"
+                />
+                <span className="text-xs font-semibold text-ink-muted">ml</span>
+              </div>
+              {targetError && (
+                <p className="text-[11px] text-danger-text mt-1.5 font-medium">{targetError}</p>
+              )}
+              <div className="flex flex-wrap gap-2 mt-2">
+                {[2000, 2500, 3000, 3500].map((quick) => (
+                  <button
+                    key={quick}
+                    type="button"
+                    onClick={() => {
+                      setCustomTargetInput(String(quick));
+                      setTargetError(null);
+                    }}
+                    className="px-2.5 py-1 text-[11px] font-medium rounded-lg bg-subtle hover:bg-elevated border border-line text-ink transition cursor-pointer"
+                  >
+                    {quick / 1000}L
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <form onSubmit={handleSaveEdit} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#171717] mb-1">
-                  Quantity &amp; Unit
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    step="any"
-                    min="0.1"
-                    max="5000"
-                    value={editAmount}
-                    onChange={(e) => setEditAmount(e.target.value)}
-                    className="bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3 py-2 text-xs text-[#171717] focus:outline-none focus:border-[#19B58A] tabular-nums"
-                    required
-                  />
-                  <select
-                    value={editUnit}
-                    onChange={(e) => setEditUnit(e.target.value as WaterUnit)}
-                    className="bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-2.5 py-2 text-xs text-[#171717] focus:outline-none focus:border-[#19B58A]"
-                  >
-                    {Object.entries(WATER_UNIT_CONVERSIONS).map(([unitKey, info]) => (
-                      <option key={unitKey} value={unitKey}>
-                        {info.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#171717] mb-1">
-                  Logged Time
-                </label>
-                <input
-                  type="time"
-                  value={editTime}
-                  onChange={(e) => setEditTime(e.target.value)}
-                  className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3 py-2 text-xs text-[#171717] focus:outline-none focus:border-[#19B58A]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#171717] mb-1">
-                  Notes
-                </label>
-                <input
-                  type="text"
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                  placeholder="Optional notes"
-                  className="w-full bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl px-3 py-2 text-xs text-[#171717] focus:outline-none focus:border-[#19B58A]"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingLog(null)}
-                  className="flex-1 py-2.5 rounded-xl bg-[#F5F5F3] hover:bg-[#EAEAE7] text-[#777777] text-xs font-semibold transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-[#19B58A] hover:bg-[#159a75] text-white text-xs font-semibold transition shadow-sm cursor-pointer"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </form>
-          </div>
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsEditingTarget(false)}
+                className="flex-1 py-2.5 rounded-xl bg-subtle hover:bg-elevated border border-line text-ink-muted hover:text-ink text-xs font-semibold transition cursor-pointer min-h-[44px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold transition shadow-xs cursor-pointer min-h-[44px]"
+              >
+                Save Target
+              </button>
+            </div>
+          </form>
         </div>
-      )}
+      </dialog>
+
+      {/* Native Edit Entry Dialog */}
+      <dialog
+        ref={editDialogRef}
+        aria-labelledby="water-edit-title"
+        onClose={() => setEditingLog(null)}
+        onClick={(e) => {
+          const dialog = editDialogRef.current;
+          if (!dialog || e.target !== dialog) return;
+          const rect = dialog.getBoundingClientRect();
+          const inside =
+            e.clientX >= rect.left &&
+            e.clientX <= rect.right &&
+            e.clientY >= rect.top &&
+            e.clientY <= rect.bottom;
+          if (!inside) setEditingLog(null);
+        }}
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-card border border-line p-5 shadow-2xl text-left text-ink"
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between border-b border-line pb-3">
+            <h3 id="water-edit-title" className="text-sm font-semibold text-ink flex items-center gap-2">
+              <Edit2 className="w-4 h-4 text-accent-text" />
+              <span>Edit Water Entry</span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => setEditingLog(null)}
+              aria-label="Close edit dialog"
+              className="text-ink-muted hover:text-ink p-1.5 rounded-lg hover:bg-subtle cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSaveEdit} className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-ink mb-1">Quantity &amp; Unit</label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  step="any"
+                  min="0.1"
+                  max="5000"
+                  value={editAmount}
+                  onChange={(e) => setEditAmount(e.target.value)}
+                  className="bg-subtle border border-line rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:border-accent focus:bg-card tabular-nums"
+                  required
+                />
+                <select
+                  value={editUnit}
+                  onChange={(e) => setEditUnit(e.target.value as WaterUnit)}
+                  className="bg-subtle border border-line rounded-xl px-2.5 py-2 text-xs text-ink focus:outline-none focus:border-accent focus:bg-card"
+                >
+                  {Object.entries(WATER_UNIT_CONVERSIONS).map(([unitKey, info]) => (
+                    <option key={unitKey} value={unitKey}>
+                      {info.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink mb-1">Logged Time</label>
+              <input
+                type="time"
+                value={editTime}
+                onChange={(e) => setEditTime(e.target.value)}
+                className="w-full bg-subtle border border-line rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:border-accent focus:bg-card"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink mb-1">Notes</label>
+              <input
+                type="text"
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+                placeholder="Optional notes"
+                className="w-full bg-subtle border border-line rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:border-accent focus:bg-card"
+              />
+            </div>
+
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingLog(null)}
+                className="flex-1 py-2.5 rounded-xl bg-subtle hover:bg-elevated border border-line text-ink-muted hover:text-ink text-xs font-semibold transition cursor-pointer min-h-[44px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold transition shadow-xs cursor-pointer min-h-[44px]"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+
+      {/* Native Accessible Delete Confirmation */}
+      <ConfirmDialog
+        isOpen={logPendingDelete !== null}
+        title="Delete water entry?"
+        description={
+          logPendingDelete
+            ? `Remove ${logPendingDelete.amountMl} ml logged at ${logPendingDelete.time}?`
+            : ''
+        }
+        confirmLabel="Delete"
+        cancelLabel="Keep"
+        destructive
+        onConfirm={() => {
+          if (logPendingDelete) {
+            onDeleteWaterLog(logPendingDelete.id);
+          }
+          setLogPendingDelete(null);
+        }}
+        onCancel={() => setLogPendingDelete(null)}
+      />
     </div>
   );
 };

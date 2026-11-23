@@ -10,8 +10,8 @@
 |---|---|---|
 | **Phase 0** | Repository audit, documentation, baseline checks & prioritization | **Completed** |
 | **Phase 1** | Critical bug fixes, security hardening, data integrity & test harness | **Completed** |
-| **Phase 2** | Design system, cross-device navigation, responsive foundations & Today dashboard | **Next (Recommended)** |
-| **Phase 3** | Camera-first Scan Food, AI photo analysis & review UX | Pending |
+| **Phase 2** | Design system, cross-device navigation, responsive foundations & Today dashboard | **Completed** |
+| **Phase 3** | Camera-first Scan Food, AI photo analysis & review UX | **Next (Recommended)** |
 | **Phase 4** | Smart food logging (Voice + Text AI, Search DB & Nutrition Label) | Pending |
 | **Phase 5** | Diary history, meal editing & saved meal workflows | Pending |
 | **Phase 6** | Water tracking, activity & workout experience | Pending |
@@ -57,7 +57,8 @@
 
 ---
 
-## Phase 2: Design System, Cross-Device Navigation, Responsive Foundations & Today Dashboard
+## Phase 2: Design System, Cross-Device Navigation, Responsive Foundations & Today Dashboard (Completed)
+- **Status**: Completed & verified (2026-11-23). Unified WCAG AA `#0B8062` accent tokens, fixed `index.html` viewport pinch-zoom lock, added `env(safe-area-inset-bottom)` + `.pb-safe-nav`, added accessible native `<dialog>` `ConfirmDialog`, fixed desktop Settings and mobile Saved Meals reachability, added hash-history (`popstate`/`hashchange`) + SPA `document.title` sync (`src/utils/navigation.ts`), removed ~160 lines of dead photo modal code from `TodayDashboardScreen`, added `+250`/`+500` quick water controls and semantic `<button>` triggers, removed unused `motion` dependency, and added 6 unit tests in `src/tests/navigation.test.ts`.
 - **Objective**: Deliver a cohesive, WCAG-compliant, mobile-first visual foundation with unbroken navigation on both mobile and desktop, and a clean, clutter-free Today dashboard.
 - **Exact Scope**:
   1. Unify primary accent to WCAG AA `#0B8062` across all components; define `animate-fade-in` and shared spacing/container width tokens in `src/index.css`.

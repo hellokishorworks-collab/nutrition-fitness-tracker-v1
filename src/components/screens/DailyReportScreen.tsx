@@ -1,11 +1,14 @@
 import React from 'react';
 import { MealEntry, WaterLog, WorkoutEntry, UserTargets } from '../../types';
 import { formatKcal, formatGrams } from '../../utils/nutritionCalculations';
-import { FileText, ArrowLeft, CheckCircle2, AlertCircle, Sparkles, Shield, Heart } from 'lucide-react';
-import { formatDisplayDate, NEPAL_TIMEZONE } from '../../utils/nepalTime';
+import { ArrowLeft, AlertCircle, Sparkles, Shield, Heart, ChevronLeft, ChevronRight } from 'lucide-react';
+import { formatDisplayDate, getTodayDateString, NEPAL_TIMEZONE, shiftDate } from '../../utils/nepalTime';
+import { VISUAL_ASSETS } from '../../config/assets';
 
 interface DailyReportScreenProps {
   date: string;
+  timezone?: string;
+  onSelectDate?: (date: string) => void;
   meals: MealEntry[];
   waterLogs: WaterLog[];
   workouts: WorkoutEntry[];
@@ -15,15 +18,20 @@ interface DailyReportScreenProps {
 
 export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({
   date,
+  timezone = NEPAL_TIMEZONE,
+  onSelectDate,
   meals,
   waterLogs,
   workouts,
   targets,
   onBack,
 }) => {
-  const dayMeals = meals.filter(m => m.date === date);
-  const dayWater = waterLogs.filter(w => w.date === date);
-  const dayWorkouts = workouts.filter(w => w.date === date);
+  const todayStr = getTodayDateString(timezone);
+  const canStepForward = date < todayStr;
+
+  const dayMeals = meals.filter((m) => m.date === date);
+  const dayWater = waterLogs.filter((w) => w.date === date);
+  const dayWorkouts = workouts.filter((w) => w.date === date);
 
   const totalCalories = dayMeals.reduce((acc, m) => acc + (m.totalCalories || 0), 0);
   const totalProtein = dayMeals.reduce((acc, m) => acc + (m.totalProtein || 0), 0);
@@ -33,18 +41,27 @@ export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({
 
   const totalWaterMl = dayWater.reduce((acc, w) => acc + (w.amountMl || 0), 0);
   const totalWorkoutMinutes = dayWorkouts.reduce((acc, w) => acc + (w.durationMinutes || 0), 0);
-  const workoutsWithSteps = dayWorkouts.filter(w => w.stepsReported !== undefined);
-  const loggedSteps = workoutsWithSteps.length > 0
-    ? workoutsWithSteps.reduce((acc, w) => acc + (w.stepsReported || 0), 0)
-    : undefined;
+  const workoutsWithSteps = dayWorkouts.filter((w) => w.stepsReported !== undefined);
+  const loggedSteps =
+    workoutsWithSteps.length > 0
+      ? workoutsWithSteps.reduce((acc, w) => acc + (w.stepsReported || 0), 0)
+      : undefined;
 
-  // Data completeness check
   const hasMeals = dayMeals.length > 0;
   const hasWater = dayWater.length > 0;
   const hasActivity = dayWorkouts.length > 0;
+  const isEmpty = !hasMeals && !hasWater && !hasActivity;
   const isComplete = dayMeals.length >= 2 && hasWater;
 
-  // Practical non-punitive suggestions (max 3)
+  const allDayItems = dayMeals.flatMap((m) => m.foodItems || []);
+  const verifiedOrGroundedCount = allDayItems.filter(
+    (i) => !i.isAmbiguous && (i.source === 'label' || i.source === 'measured' || i.source === 'verified_db' || i.isDbGrounded)
+  ).length;
+  const estimatedItemCount = allDayItems.filter((i) => i.confidence === 'estimated' || i.isAmbiguous).length;
+  const dayUncertaintyNotes = Array.from(
+    new Set(dayMeals.flatMap((m) => m.uncertaintyNotes || []).filter(Boolean))
+  ).slice(0, 4);
+
   const suggestions: string[] = [];
   if (totalFiber < (targets.fiberGrams || 28)) {
     suggestions.push('Include an extra serving of seasonal green saag, lentils (dal), or fresh fruit to comfortably reach your fiber benchmark.');
@@ -60,89 +77,104 @@ export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({
   }
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-4 pb-28">
+    <div className="max-w-2xl mx-auto px-4 py-4 pb-safe-nav space-y-4">
       {/* Top Header */}
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between gap-2">
         <button
+          type="button"
           onClick={onBack}
-          className="flex items-center gap-1.5 text-xs text-[#6B6B6B] hover:text-[#171717] transition cursor-pointer"
+          className="flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink transition cursor-pointer py-1.5"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Dashboard</span>
+          <span>Today</span>
         </button>
-        <span className="text-xs font-semibold uppercase tracking-wider text-[#0B8062]">
-          Daily Summary &amp; Review
+        <span className="text-xs font-semibold uppercase tracking-wider text-accent-text">
+          Daily Review
         </span>
-        <div className="w-12" />
+        {onSelectDate ? (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onSelectDate(shiftDate(date, -1))}
+              aria-label="Previous day"
+              className="p-1.5 rounded-lg bg-card border border-line text-ink-muted hover:text-ink cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              disabled={!canStepForward}
+              onClick={() => canStepForward && onSelectDate(shiftDate(date, 1))}
+              aria-label="Next day"
+              className="p-1.5 rounded-lg bg-card border border-line text-ink-muted hover:text-ink disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        ) : (
+          <div className="w-12" />
+        )}
       </div>
 
       {/* Main Report Card */}
-      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-5 mb-5 shadow-[0_1px_3px_rgba(0,0,0,0.02)] space-y-4">
-        <div className="flex items-start justify-between border-b border-[#EAEAE7] pb-3">
+      <div className="kio-card rounded-2xl p-5 space-y-4">
+        <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
           <div>
-            <span className="text-[11px] font-semibold text-[#6B6B6B] block">
-              {formatDisplayDate(date, NEPAL_TIMEZONE)} · Nepal Time
+            <span className="text-[11px] font-semibold text-ink-muted block">
+              {formatDisplayDate(date, timezone)} · {timezone}
             </span>
-            <h2 className="text-lg md:text-xl font-bold text-[#171717] mt-0.5">
+            <h1 className="font-serif-display text-xl md:text-2xl font-bold text-ink mt-0.5">
               Daily Health &amp; Intake Summary
-            </h2>
+            </h1>
           </div>
-          <span className={`px-2.5 py-1 text-[11px] font-semibold rounded-full ${
-            isComplete ? 'bg-[#E4F6EF] text-[#0B8062] border border-[#19B58A]/30' : 'bg-amber-50 text-amber-700 border border-amber-200'
-          }`}>
-            {isComplete ? 'Complete Log' : 'Provisional Log'}
+          <span
+            className={`px-2.5 py-1 text-[11px] font-semibold rounded-full shrink-0 border ${
+              isEmpty
+                ? 'bg-subtle text-ink-muted border-line'
+                : isComplete
+                ? 'bg-accent-soft text-accent-text border-accent/25'
+                : 'bg-warn-soft text-warn-text border-warn-line'
+            }`}
+          >
+            {isEmpty ? 'No Logs Yet' : isComplete ? 'Complete Log' : 'Provisional Log'}
           </span>
         </div>
 
         {/* Nutritional Breakdown Table */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="bg-[#F5F5F3] p-3 rounded-xl border border-[#EAEAE7]">
-            <span className="text-[11px] text-[#6B6B6B] block">Total Energy</span>
-            <span className="text-base font-bold text-[#171717] tabular-nums">
-              {formatKcal(totalCalories)} kcal
-            </span>
-            <span className="text-[10px] text-[#6B6B6B] block mt-0.5">
-              of {formatKcal(targets.dailyCalories || 2200)} target
-            </span>
-          </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          {[
+            { label: 'Total Energy', value: `${formatKcal(totalCalories)} kcal`, sub: `of ${formatKcal(targets.dailyCalories || 2200)} target`, dot: 'var(--accent-primary)' },
+            { label: 'Protein', value: `${formatGrams(totalProtein)}g`, sub: `of ${targets.proteinGrams || 120}g target`, dot: 'var(--macro-protein)' },
+            { label: 'Carbs', value: `${formatGrams(totalCarbs)}g`, sub: `of ${targets.carbsGrams || 250}g target`, dot: 'var(--macro-carbs)' },
+            { label: 'Fat', value: `${formatGrams(totalFat)}g`, sub: `of ${targets.fatGrams || 65}g target`, dot: 'var(--macro-fat)' },
+            { label: 'Dietary Fiber', value: `${formatGrams(totalFiber)}g`, sub: `of ${targets.fiberGrams || 30}g target`, dot: 'var(--macro-fiber)' },
+          ].map((stat) => (
+            <div key={stat.label} className="bg-subtle p-3 rounded-2xl border border-line">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: stat.dot }} aria-hidden="true" />
+                {stat.label}
+              </span>
+              <span className="text-base font-bold text-ink tabular-nums block mt-1">{stat.value}</span>
+              <span className="text-[10px] text-ink-muted block mt-0.5">{stat.sub}</span>
+            </div>
+          ))}
 
-          <div className="bg-[#F5F5F3] p-3 rounded-xl border border-[#EAEAE7]">
-            <span className="text-[11px] text-[#6B6B6B] block">Protein</span>
-            <span className="text-base font-bold text-[#171717] tabular-nums">
-              {formatGrams(totalProtein)}g
+          <div className="bg-subtle p-3 rounded-2xl border border-line">
+            <span className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: 'var(--hydration-blue)' }} aria-hidden="true" />
+              Hydration
             </span>
-            <span className="text-[10px] text-[#6B6B6B] block mt-0.5">
-              of {targets.proteinGrams || 120}g target
-            </span>
-          </div>
-
-          <div className="bg-[#F5F5F3] p-3 rounded-xl border border-[#EAEAE7]">
-            <span className="text-[11px] text-[#6B6B6B] block">Dietary Fiber</span>
-            <span className="text-base font-bold text-[#171717] tabular-nums">
-              {formatGrams(totalFiber)}g
-            </span>
-            <span className="text-[10px] text-[#6B6B6B] block mt-0.5">
-              of {targets.fiberGrams || 30}g target
-            </span>
-          </div>
-
-          <div className="bg-[#F5F5F3] p-3 rounded-xl border border-[#EAEAE7]">
-            <span className="text-[11px] text-[#6B6B6B] block">Hydration</span>
             {hasWater ? (
               <>
-                <span className="text-base font-bold text-[#171717] tabular-nums">
-                  {totalWaterMl} ml
-                </span>
-                <span className="text-[10px] text-[#6B6B6B] block mt-0.5">
+                <span className="text-base font-bold text-ink tabular-nums">{totalWaterMl} ml</span>
+                <span className="text-[10px] text-ink-muted block mt-0.5">
                   of {targets.waterMl || 3000} ml target
                 </span>
               </>
             ) : (
               <>
-                <span className="text-xs font-semibold text-[#6B6B6B] block mt-1">
-                  Not logged
-                </span>
-                <span className="text-[10px] text-[#6B6B6B] block mt-0.5">
+                <span className="text-xs font-semibold text-ink-muted block mt-1">Not logged</span>
+                <span className="text-[10px] text-ink-muted block mt-0.5">
                   Target: {targets.waterMl || 3000} ml
                 </span>
               </>
@@ -152,54 +184,99 @@ export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({
       </div>
 
       {/* Balanced Qualitative Assessment */}
-      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 md:p-5 mb-5 space-y-3 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-[#171717] flex items-center gap-1.5">
-          <Heart className="w-3.5 h-3.5 text-[#0B8062]" />
+      <div className="kio-card rounded-2xl p-4 md:p-5 space-y-3">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+          <Heart className="w-3.5 h-3.5 text-accent-text" />
           <span>Balanced Assessment &amp; Food Variety</span>
-        </h3>
+        </h2>
 
-        <div className="space-y-2 text-xs text-[#171717] leading-relaxed">
+        <div className="space-y-2 text-xs text-ink leading-relaxed">
           <p>
-            • <strong className="font-semibold text-[#171717]">Meal Coverage:</strong> Recorded {dayMeals.length} meal(s) across the day.
-            {dayMeals.some(m => m.foodItems.some(i => i.name.toLowerCase().includes('dal'))) && ' Great inclusion of traditional lentil soup (dal) supplying plant proteins and micronutrients.'}
+            • <strong className="font-semibold">Meal Coverage:</strong> Recorded {dayMeals.length} meal(s) across the day.
+            {dayMeals.some((m) => m.foodItems.some((i) => i.name.toLowerCase().includes('dal'))) &&
+              ' Great inclusion of traditional lentil soup (dal) supplying plant proteins and micronutrients.'}
           </p>
           <p>
-            • <strong className="font-semibold text-[#171717]">Activity &amp; Movement:</strong> {hasActivity ? `Completed ${totalWorkoutMinutes} minutes of recorded activity.` : 'No structured workout was logged for this date.'} {loggedSteps !== undefined ? `Reported step count: ${loggedSteps.toLocaleString()} steps.` : 'Steps were not logged for this date.'}
+            • <strong className="font-semibold">Activity &amp; Movement:</strong>{' '}
+            {hasActivity
+              ? `Completed ${totalWorkoutMinutes} minutes of recorded activity.`
+              : 'No structured workout was logged for this date.'}{' '}
+            {loggedSteps !== undefined
+              ? `Reported step count: ${loggedSteps.toLocaleString()} steps.`
+              : 'Steps were not logged for this date.'}
           </p>
           <p>
-            • <strong className="font-semibold text-[#171717]">Hydration:</strong> {hasWater ? `Recorded ${totalWaterMl} ml of fluids.` : 'Hydration was not logged for this date.'}
+            • <strong className="font-semibold">Hydration:</strong>{' '}
+            {hasWater ? `Recorded ${totalWaterMl} ml of fluids.` : 'Hydration was not logged for this date.'}
           </p>
         </div>
       </div>
 
-      {/* Practical Non-Punitive Suggestions for Tomorrow (Max 3) */}
-      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 md:p-5 mb-5 space-y-3 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-[#171717] flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-[#0B8062]" />
-          <span>Practical Priorities for Tomorrow</span>
-        </h3>
-        <p className="text-[11px] text-[#6B6B6B]">
-          Small, actionable habits without punitive scores or calorie restrictions:
-        </p>
+      {/* Practical Non-Punitive Suggestions — Botanical Sage Banner */}
+      <div className="kio-tip-banner p-4 md:p-5 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-accent-text flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Practical Priorities for Tomorrow</span>
+            </h2>
+            <p className="text-[11px] text-ink-muted mt-0.5">
+              Small, actionable habits without punitive scores or restrictive pressure:
+            </p>
+          </div>
+          <img
+            src={VISUAL_ASSETS.banners.healthyTipVeggies}
+            alt="Fresh vegetables illustration"
+            loading="lazy"
+            width={88}
+            height={56}
+            className="w-20 h-13 object-contain shrink-0 hidden sm:block"
+          />
+        </div>
 
         <div className="space-y-2 pt-1">
           {suggestions.slice(0, 3).map((sug, idx) => (
-            <div key={idx} className="bg-[#F5F5F3] border border-[#EAEAE7] rounded-xl p-3 flex items-start gap-2.5">
-              <span className="w-5 h-5 rounded-full bg-[#E4F6EF] text-[#0B8062] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+            <div key={idx} className="bg-subtle border border-line rounded-xl p-3 flex items-start gap-2.5">
+              <span className="w-5 h-5 rounded-full bg-accent-soft text-accent-text text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
                 {idx + 1}
               </span>
-              <p className="text-xs text-[#171717] leading-normal">
-                {sug}
-              </p>
+              <p className="text-xs text-ink leading-normal">{sug}</p>
             </div>
           ))}
         </div>
       </div>
 
+      {/* Data Quality & Estimate Transparency */}
+      {hasMeals && (
+        <div className="kio-card rounded-2xl p-4 md:p-5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 text-accent-text" />
+              <span>Data Quality &amp; Transparency</span>
+            </h2>
+            <span className="text-[11px] font-semibold text-accent-text tabular-nums">
+              {verifiedOrGroundedCount}/{allDayItems.length} DB/Label grounded
+            </span>
+          </div>
+          {estimatedItemCount > 0 && (
+            <p className="text-[11px] text-warn-text bg-warn-soft border border-warn-line rounded-xl px-3 py-2">
+              {estimatedItemCount} food item{estimatedItemCount > 1 ? 's were' : ' was'} logged as rough estimates. Weigh portions or verify cooking oil to tighten precision.
+            </p>
+          )}
+          {dayUncertaintyNotes.length > 0 && (
+            <div className="text-[11px] text-ink-muted space-y-1">
+              {dayUncertaintyNotes.map((note, idx) => (
+                <p key={idx}>• {note}</p>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Honest Boundary Disclaimer */}
-      <div className="bg-[#F5F5F3] border border-[#EAEAE7] rounded-2xl p-4 text-[11px] text-[#6B6B6B] space-y-1.5">
-        <div className="flex items-center gap-1.5 text-[#171717] font-semibold text-xs">
-          <Shield className="w-3.5 h-3.5 text-[#0B8062]" />
+      <div className="bg-subtle border border-line rounded-2xl p-4 text-[11px] text-ink-muted space-y-1.5">
+        <div className="flex items-center gap-1.5 text-ink font-semibold text-xs">
+          <Shield className="w-3.5 h-3.5 text-accent-text" />
           <span>Scientific Boundaries &amp; Integrity</span>
         </div>
         <p>

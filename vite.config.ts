@@ -75,7 +75,7 @@ function suppressHmrPlugin(): import('vite').Plugin {
 export default defineConfig(() => {
   return {
     plugins: [
-      suppressHmrPlugin(),
+      ...(process.env.DISABLE_HMR === 'true' ? [suppressHmrPlugin()] : []),
       react(),
       tailwindcss(),
       VitePWA({
@@ -85,9 +85,9 @@ export default defineConfig(() => {
           id: '/',
           name: 'Kio Health',
           short_name: 'Kio',
-          description: 'Understand your habits. Improve your health.',
-          theme_color: '#F5F5F3',
-          background_color: '#F5F5F3',
+          description: 'Eat Well. Live Better.',
+          theme_color: '#FFFCFA',
+          background_color: '#FFFCFA',
           display: 'standalone',
           orientation: 'portrait-primary',
           start_url: '/',
@@ -155,8 +155,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
     ],
@@ -166,9 +165,7 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio iframe environment.
-      hmr: false,
-      watch: null,
+      hmr: process.env.DISABLE_HMR === 'true' ? false : true,
     },
   };
 });

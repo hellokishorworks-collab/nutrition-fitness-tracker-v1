@@ -34,7 +34,9 @@ import {
 
 import { TopBar } from './components/common/TopBar';
 import { BottomNav } from './components/common/BottomNav';
+import { KioLeafMark } from './components/common/BotanicalArt';
 import { ScanFoodModal } from './components/common/ScanFoodModal';
+import { LogFoodSheet } from './components/common/LogFoodSheet';
 import { TodayDashboardScreen } from './components/screens/TodayDashboardScreen';
 import { DiaryHistoryScreen } from './components/screens/DiaryHistoryScreen';
 import { AddFoodScreen } from './components/screens/AddFoodScreen';
@@ -70,13 +72,21 @@ import {
   MealType,
 } from './types';
 
-import { getTodayDateString, NEPAL_TIMEZONE } from './utils/nepalTime';
+import { getCurrentTimeString, getTodayDateString, NEPAL_TIMEZONE } from './utils/nepalTime';
 import { calculateBmi, kgToLbs } from './utils/bmiCalculations';
-import { Droplets, Dumbbell, Sparkles, AlertCircle, CloudCheck, CloudOff } from 'lucide-react';
+import {
+  AppTab,
+  parseTabFromHash,
+  formatHashForTab,
+  getPageTitleForTab,
+} from './utils/navigation';
+import { Droplets, Dumbbell, Sparkles, AlertCircle, CloudOff } from 'lucide-react';
 
 export default function App() {
-  // Navigation State
-  const [currentTab, setCurrentTab] = useState<string>('today');
+  // Navigation State (initialized from URL hash for browser/mobile Back support)
+  const [currentTab, setCurrentTab] = useState<AppTab>(() =>
+    parseTabFromHash(typeof window !== 'undefined' ? window.location.hash : '')
+  );
   const [selectedDate, setSelectedDate] = useState<string>(getTodayDateString(NEPAL_TIMEZONE));
   const [activeReviewMeal, setActiveReviewMeal] = useState<MealEntry | null>(null);
   const [reviewReturnTab, setReviewReturnTab] = useState<'today' | 'diary'>('today');
@@ -85,6 +95,41 @@ export default function App() {
   const [addFoodMealType, setAddFoodMealType] = useState<MealType | undefined>(undefined);
   const [addFoodDefaultTab, setAddFoodDefaultTab] = useState<'photo' | 'search' | 'text' | 'label' | 'voice'>('search');
   const [isScanModalOpen, setIsScanModalOpen] = useState<boolean>(false);
+  const [isLogFoodSheetOpen, setIsLogFoodSheetOpen] = useState<boolean>(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const hasMountedRouteRef = useRef<boolean>(false);
+
+  const navigateToTab = (tab: AppTab) => {
+    setCurrentTab(tab);
+    if (typeof window !== 'undefined') {
+      const targetHash = formatHashForTab(tab);
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab }, '', targetHash);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const syncTabFromHistory = () => {
+      setCurrentTab(parseTabFromHash(window.location.hash));
+    };
+    window.addEventListener('popstate', syncTabFromHistory);
+    window.addEventListener('hashchange', syncTabFromHistory);
+    return () => {
+      window.removeEventListener('popstate', syncTabFromHistory);
+      window.removeEventListener('hashchange', syncTabFromHistory);
+    };
+  }, []);
+
+  useEffect(() => {
+    document.title = getPageTitleForTab(currentTab);
+    if (!hasMountedRouteRef.current) {
+      hasMountedRouteRef.current = true;
+      return;
+    }
+    mainRef.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [currentTab]);
 
   // Authentication & Firebase State
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -295,7 +340,7 @@ export default function App() {
       setCurrentUser(null);
       setIsDemoMode(false);
       showToast('Signed out of account');
-      setCurrentTab('today');
+      navigateToTab('today');
     } catch (err) {
       console.error('Sign-out error:', err);
     }
@@ -326,7 +371,7 @@ export default function App() {
       setMeals([newMeal, ...meals]);
       showToast(`Logged "${newMeal.title}" to ${newMeal.date}`);
     }
-    setCurrentTab('today');
+    navigateToTab('today');
   };
 
   const handleUpdateMeal = async (updatedMeal: MealEntry) => {
@@ -419,7 +464,7 @@ export default function App() {
       setSavedMeals(savedMeals.map((t) => (t.id === template.id ? { ...t, frequencyUsed: t.frequencyUsed + 1, lastUsedAt: selectedDate } : t)));
       showToast(`Logged "${template.title}" to ${selectedDate}`);
     }
-    setCurrentTab('today');
+    navigateToTab('today');
   };
 
   const handleDeleteSavedMeal = async (id: string) => {
@@ -548,7 +593,7 @@ export default function App() {
     } else {
       showToast('Profile updated');
     }
-    setCurrentTab('settings');
+    navigateToTab('settings');
   };
 
   const handleUpdateTargets = async (newTargets: UserTargets) => {
@@ -668,17 +713,17 @@ export default function App() {
       setWeightLogs([]);
       showToast('All local demonstration records purged.');
     }
-    setCurrentTab('today');
+    navigateToTab('today');
   };
 
   if (isAuthLoading) {
     return (
-      <div className="min-h-screen bg-[#F5F5F3] text-[#171717] flex flex-col items-center justify-center font-sans">
-        <div className="w-12 h-12 rounded-2xl bg-[#0B8062] flex items-center justify-center text-white font-semibold text-xl mb-4 shadow-xs select-none">
-          K
+      <div className="min-h-screen bg-app text-ink flex flex-col items-center justify-center font-sans">
+        <div className="w-16 h-16 rounded-3xl kio-card flex items-center justify-center mb-4 select-none">
+          <KioLeafMark size="lg" />
         </div>
-        <div className="w-5 h-5 border-2 border-[#0B8062] border-t-transparent rounded-full animate-spin mb-2" />
-        <p className="text-xs text-[#6B6B6B]">Connecting to secure account session...</p>
+        <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin mb-2" />
+        <p className="text-xs text-ink-muted">Connecting to secure account session...</p>
       </div>
     );
   }
@@ -686,7 +731,7 @@ export default function App() {
   // Signed Out Screen (Screen 1)
   if (!currentUser && !isDemoMode) {
     return (
-      <div className="min-h-screen bg-[#F5F5F3] text-[#171717] flex flex-col font-sans">
+      <div className="min-h-screen bg-app text-ink flex flex-col font-sans">
         <AuthWelcomeScreen
           onSignIn={handleSignIn}
           onExploreDemo={handleExploreDemo}
@@ -698,20 +743,31 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F5F5F3] text-[#171717] flex flex-col font-sans selection:bg-[#19B58A] selection:text-white">
-      {/* Strict 3-zone Top Bar Contract */}
+    <div className="min-h-screen bg-app text-ink flex flex-col font-sans selection:bg-accent selection:text-white">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
+      {/* Botanical Header & Desktop Navigation with Profile Dropdown */}
       <TopBar
         currentTab={currentTab}
-        onSelectTab={(tab) => setCurrentTab(tab)}
-        onOpenAddFood={() => {
-          setAddFoodMealType(undefined);
-          setAddFoodDefaultTab('search');
-          setCurrentTab('add_food');
+        onSelectTab={navigateToTab}
+        onOpenLogFood={() => setIsLogFoodSheetOpen(true)}
+        onOpenActivityHydration={() => {
+          setWaterActivitySubTab('water');
+          navigateToTab('water_activity');
         }}
-        onOpenScanFood={() => setIsScanModalOpen(true)}
         isAuthenticated={!!currentUser || isDemoMode}
-        onToggleAuth={currentUser ? handleSignOut : handleSignIn}
-        userName={currentUser?.displayName?.split(' ')[0] || (isDemoMode ? 'Demo User' : 'Guest')}
+        isDemoMode={isDemoMode}
+        onSignOut={handleSignOut}
+        onSignIn={handleSignIn}
+        userName={
+          currentUser?.displayName?.split(' ')[0] ||
+          profile.displayName?.split(' ')[0] ||
+          (isDemoMode ? 'Demo' : 'Friend')
+        }
+        userEmail={currentUser?.email || profile.email}
+        userPhotoUrl={currentUser?.photoURL || undefined}
       />
 
       {/* Offline Status Alert Banner */}
@@ -719,29 +775,30 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center text-xs text-amber-800 flex items-center justify-center gap-2"
+          className="bg-warn-soft border-b border-warn-line px-4 py-2 text-center text-xs text-warn-text flex items-center justify-center gap-2"
         >
-          <CloudOff className="w-4 h-4 text-amber-600 shrink-0" />
+          <CloudOff className="w-4 h-4 shrink-0" />
           <span>
-            <strong>Offline Mode:</strong> Application shell is active. Cloud Firestore sync and Gemini photo analysis require an active network. Session entries will sync when reconnected.
+            <strong>Offline Mode:</strong> Local food search and loaded logs remain active. Cloud sync and AI photo scanning resume when online.
           </span>
         </div>
       )}
 
-      {/* Firestore Error Alert (if permission denied or network failure) */}
+      {/* Firestore Error Alert */}
       {firestoreError && (
-        <div className="max-w-2xl mx-auto px-4 pt-3">
-          <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 flex items-start justify-between gap-3 text-xs text-rose-800">
+        <div className="max-w-2xl mx-auto px-4 pt-3 w-full">
+          <div className="bg-danger-soft border border-line rounded-xl p-3 flex items-start justify-between gap-3 text-xs text-danger-text">
             <div className="flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
-                <strong className="block text-rose-900">Database Access Event:</strong>
+                <strong className="block">Database Sync Notice:</strong>
                 <p className="font-mono text-[11px] mt-0.5 break-all">{firestoreError}</p>
               </div>
             </div>
             <button
+              type="button"
               onClick={() => setFirestoreError(null)}
-              className="text-rose-600 hover:text-rose-800 text-xs px-2 py-0.5 cursor-pointer"
+              className="text-danger-text hover:underline text-xs px-2 py-0.5 cursor-pointer shrink-0"
             >
               Dismiss
             </button>
@@ -750,12 +807,18 @@ export default function App() {
       )}
 
       {/* Main Screen Content Body */}
-      <main className="flex-1 w-full max-w-6xl mx-auto pt-2">
+      <main id="main-content" ref={mainRef} tabIndex={-1} className="flex-1 w-full max-w-5xl mx-auto pt-2 focus:outline-none">
         {/* Screen 3: Today Dashboard */}
         {currentTab === 'today' && (
           <TodayDashboardScreen
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
+            timezone={profile.timezone || NEPAL_TIMEZONE}
+            userName={
+              currentUser?.displayName?.split(' ')[0] ||
+              profile.displayName?.split(' ')[0] ||
+              'Friend'
+            }
             meals={meals}
             waterLogs={waterLogs}
             workouts={workouts}
@@ -763,64 +826,68 @@ export default function App() {
             onOpenAddFood={(mealType, defaultTab = 'search') => {
               setAddFoodMealType(mealType);
               setAddFoodDefaultTab(defaultTab);
-              setCurrentTab('add_food');
-            }}
-            onOpenPhotoReview={(photoSrc, mealType) => {
-              if (mealType) setAddFoodMealType(mealType);
-              setPhotoReviewSrc(photoSrc);
               setReviewReturnTab('today');
-              setCurrentTab('photo_review');
+              navigateToTab('add_food');
             }}
             onOpenScanFood={() => setIsScanModalOpen(true)}
+            onOpenLogFoodSheet={() => setIsLogFoodSheetOpen(true)}
+            onOpenDiary={() => navigateToTab('diary')}
+            onOpenSavedMeals={() => navigateToTab('saved_meals')}
             onQuickAddWater={(amountMl) => {
               handleAddWater({
                 date: selectedDate,
                 amountMl,
                 reportedAmount: amountMl,
                 reportedUnit: 'ml',
-                time: new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' }),
+                time: getCurrentTimeString(profile.timezone || NEPAL_TIMEZONE),
                 notes: 'Quick logged from Today dashboard',
               });
             }}
             onOpenWaterTracker={() => {
               setWaterActivitySubTab('water');
-              setCurrentTab('water_activity');
+              navigateToTab('water_activity');
             }}
             onOpenWorkoutTracker={() => {
               setWaterActivitySubTab('workout');
-              setCurrentTab('water_activity');
+              navigateToTab('water_activity');
             }}
             onOpenMealDetails={(meal) => {
               setActiveReviewMeal(meal);
               setReviewReturnTab('today');
-              setCurrentTab('meal_review');
+              navigateToTab('meal_review');
             }}
             onDeleteMeal={handleDeleteMeal}
-            onEndDay={() => setCurrentTab('daily_report')}
+            onEndDay={() => navigateToTab('daily_report')}
           />
         )}
 
-        {/* Screen 6: Food Diary History */}
+        {/* Screen 6: Food Diary History & Saved Meals */}
         {currentTab === 'diary' && (
           <DiaryHistoryScreen
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
+            timezone={profile.timezone || NEPAL_TIMEZONE}
             meals={meals}
+            savedMeals={savedMeals}
             onOpenMealDetails={(meal) => {
               setActiveReviewMeal(meal);
               setReviewReturnTab('diary');
-              setCurrentTab('meal_review');
+              navigateToTab('meal_review');
             }}
-            onOpenAddFood={() => {
-              setAddFoodMealType(undefined);
+            onOpenAddFood={(mealType) => {
+              setAddFoodMealType(mealType);
               setAddFoodDefaultTab('search');
-              setCurrentTab('add_food');
+              setReviewReturnTab('diary');
+              navigateToTab('add_food');
             }}
+            onLogSavedMealToDate={handleLogSavedMealToDate}
+            onDeleteSavedMeal={handleDeleteSavedMeal}
+            onOpenSavedMeals={() => navigateToTab('saved_meals')}
             onDeleteMeal={handleDeleteMeal}
           />
         )}
 
-        {/* Screen 4: Add Food (Natural Text & Photo Analysis) */}
+        {/* Screen 4: Add Food (Describe & Voice, Search DB, Nutrition Label) */}
         {currentTab === 'add_food' && (
           <AddFoodScreen
             selectedDate={selectedDate}
@@ -829,9 +896,10 @@ export default function App() {
             onSaveMeal={handleSaveMeal}
             onOpenPhotoReview={(photoSrc) => {
               setPhotoReviewSrc(photoSrc);
-              setCurrentTab('photo_review');
+              navigateToTab('photo_review');
             }}
-            onCancel={() => setCurrentTab(reviewReturnTab)}
+            onOpenScanFood={() => setIsScanModalOpen(true)}
+            onCancel={() => navigateToTab(reviewReturnTab)}
           />
         )}
 
@@ -843,10 +911,13 @@ export default function App() {
             initialMealType={addFoodMealType}
             onConfirmMeal={(meal) => {
               handleSaveMeal(meal);
-              setCurrentTab('today');
+              navigateToTab('today');
             }}
-            onRetake={() => setCurrentTab('add_food')}
-            onSwitchToManual={() => setCurrentTab('add_food')}
+            onRetake={() => setIsScanModalOpen(true)}
+            onSwitchToManual={() => {
+              setAddFoodDefaultTab('voice');
+              navigateToTab('add_food');
+            }}
           />
         )}
 
@@ -857,7 +928,7 @@ export default function App() {
             onUpdateMeal={handleUpdateMeal}
             onDeleteMeal={handleDeleteMeal}
             onSaveAsTemplate={handleSaveAsTemplate}
-            onBack={() => setCurrentTab(reviewReturnTab)}
+            onBack={() => navigateToTab(reviewReturnTab)}
           />
         )}
 
@@ -866,24 +937,28 @@ export default function App() {
           <div>
             {/* Segmented Sub-control */}
             <div className="max-w-md mx-auto px-4 pt-2 pb-1">
-              <div className="grid grid-cols-2 gap-1 p-1 bg-white border border-[#EAEAE7] rounded-xl mb-3 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+              <div className="grid grid-cols-2 gap-1 p-1 bg-card border border-line rounded-xl mb-2">
                 <button
+                  type="button"
                   onClick={() => setWaterActivitySubTab('water')}
-                  className={`flex items-center justify-center gap-2 py-2 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                  aria-pressed={waterActivitySubTab === 'water'}
+                  className={`flex items-center justify-center gap-2 py-2 text-xs font-semibold rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     waterActivitySubTab === 'water'
-                      ? 'bg-[#19B58A] text-white shadow-sm'
-                      : 'text-[#777777] hover:text-[#171717]'
+                      ? 'bg-accent text-white shadow-2xs'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   <Droplets className="w-3.5 h-3.5" />
                   <span>Hydration</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setWaterActivitySubTab('workout')}
-                  className={`flex items-center justify-center gap-2 py-2 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                  aria-pressed={waterActivitySubTab === 'workout'}
+                  className={`flex items-center justify-center gap-2 py-2 text-xs font-semibold rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     waterActivitySubTab === 'workout'
-                      ? 'bg-[#19B58A] text-white shadow-sm'
-                      : 'text-[#777777] hover:text-[#171717]'
+                      ? 'bg-accent text-white shadow-2xs'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   <Dumbbell className="w-3.5 h-3.5" />
@@ -896,6 +971,7 @@ export default function App() {
               <WaterTrackerScreen
                 selectedDate={selectedDate}
                 onSelectDate={setSelectedDate}
+                timezone={profile.timezone || NEPAL_TIMEZONE}
                 waterLogs={waterLogs}
                 waterTargetMl={targets.waterMl || 3000}
                 onAddWater={handleAddWater}
@@ -904,17 +980,18 @@ export default function App() {
                 onUpdateWaterTarget={(newTargetMl) =>
                   handleUpdateTargets({ ...targets, waterMl: newTargetMl, isCustom: true })
                 }
-                onBack={() => setCurrentTab('today')}
+                onBack={() => navigateToTab('today')}
               />
             ) : (
               <ActivityWorkoutScreen
                 selectedDate={selectedDate}
                 onSelectDate={setSelectedDate}
+                timezone={profile.timezone || NEPAL_TIMEZONE}
                 workouts={workouts}
                 onSaveWorkout={handleSaveWorkout}
                 onUpdateWorkout={handleUpdateWorkout}
                 onDeleteWorkout={handleDeleteWorkout}
-                onBack={() => setCurrentTab('today')}
+                onBack={() => navigateToTab('today')}
               />
             )}
           </div>
@@ -924,15 +1001,17 @@ export default function App() {
         {currentTab === 'daily_report' && (
           <DailyReportScreen
             date={selectedDate}
+            timezone={profile.timezone || NEPAL_TIMEZONE}
+            onSelectDate={setSelectedDate}
             meals={meals}
             waterLogs={waterLogs}
             workouts={workouts}
             targets={targets}
-            onBack={() => setCurrentTab('today')}
+            onBack={() => navigateToTab('today')}
           />
         )}
 
-        {/* Screen 10: Weekly & Monthly Summaries */}
+        {/* Screen 10: Insights (Weekly & Monthly Summaries) */}
         {currentTab === 'reports' && (
           <SummariesScreen
             meals={meals}
@@ -944,6 +1023,11 @@ export default function App() {
             onQuickLogWeight={handleQuickLogWeight}
             onSaveToProfile={handleSaveProfileWeightAndHeight}
             onUpdateGoalWeight={handleUpdateGoalWeight}
+            onOpenDailyReport={() => navigateToTab('daily_report')}
+            onOpenActivityHydration={() => {
+              setWaterActivitySubTab('water');
+              navigateToTab('water_activity');
+            }}
           />
         )}
 
@@ -966,11 +1050,12 @@ export default function App() {
             waterLogs={waterLogs}
             workouts={workouts}
             savedMeals={savedMeals}
+            weightLogs={weightLogs}
             onUpdateTargets={handleUpdateTargets}
-            onOpenProfileSetup={() => setCurrentTab('profile_setup')}
+            onOpenProfileSetup={() => navigateToTab('profile_setup')}
             onSaveToProfile={handleSaveProfileWeightAndHeight}
             onQuickLogWeight={handleQuickLogWeight}
-            onNavigateToSummaries={() => setCurrentTab('reports')}
+            onNavigateToSummaries={() => navigateToTab('reports')}
             onSignOut={handleSignOut}
             onDeleteAllData={handleDeleteAllData}
             isOnline={isOnline}
@@ -982,21 +1067,51 @@ export default function App() {
           <ProfileSetupScreen
             initialProfile={profile}
             onSaveProfile={handleSaveProfile}
-            onCancel={() => setCurrentTab('settings')}
+            onCancel={() => navigateToTab('settings')}
           />
         )}
       </main>
 
-      {/* Mobile Ergonomic Bottom Tab Bar */}
+      {/* Mobile 4-task Bottom Tab Bar */}
       <BottomNav
         currentTab={currentTab}
-        onSelectTab={(tab) => setCurrentTab(tab)}
-        onOpenAddFood={() => {
+        onSelectTab={navigateToTab}
+        onOpenLogFood={() => setIsLogFoodSheetOpen(true)}
+      />
+
+      {/* Unified Camera-First Log Food Entry Sheet */}
+      <LogFoodSheet
+        isOpen={isLogFoodSheetOpen}
+        onClose={() => setIsLogFoodSheetOpen(false)}
+        onChooseScan={() => {
+          setIsLogFoodSheetOpen(false);
+          setIsScanModalOpen(true);
+        }}
+        onChooseDescribe={() => {
+          setIsLogFoodSheetOpen(false);
+          setAddFoodMealType(undefined);
+          setAddFoodDefaultTab('voice');
+          setReviewReturnTab(currentTab === 'diary' ? 'diary' : 'today');
+          navigateToTab('add_food');
+        }}
+        onChooseSearch={() => {
+          setIsLogFoodSheetOpen(false);
           setAddFoodMealType(undefined);
           setAddFoodDefaultTab('search');
-          setCurrentTab('add_food');
+          setReviewReturnTab(currentTab === 'diary' ? 'diary' : 'today');
+          navigateToTab('add_food');
         }}
-        onOpenScanFood={() => setIsScanModalOpen(true)}
+        onChooseLabel={() => {
+          setIsLogFoodSheetOpen(false);
+          setAddFoodMealType(undefined);
+          setAddFoodDefaultTab('label');
+          setReviewReturnTab(currentTab === 'diary' ? 'diary' : 'today');
+          navigateToTab('add_food');
+        }}
+        onChooseSavedMeals={() => {
+          setIsLogFoodSheetOpen(false);
+          navigateToTab('saved_meals');
+        }}
       />
 
       {/* Global Interactive Scan Food Viewfinder Modal */}
@@ -1008,11 +1123,11 @@ export default function App() {
           setAddFoodMealType(mealType);
           setPhotoReviewSrc(photoSrc);
           setReviewReturnTab('today');
-          setCurrentTab('photo_review');
+          navigateToTab('photo_review');
         }}
         onSwitchToVoice={() => {
           setAddFoodDefaultTab('voice');
-          setCurrentTab('add_food');
+          navigateToTab('add_food');
         }}
       />
 
@@ -1021,9 +1136,9 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 bg-[#171717] text-white text-xs px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 animate-fade-in"
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 bg-ink text-card text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 animate-fade-in"
         >
-          <Sparkles className="w-3.5 h-3.5 text-[#19B58A]" />
+          <Sparkles className="w-3.5 h-3.5 text-accent shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}

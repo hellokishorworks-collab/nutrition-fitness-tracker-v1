@@ -19,6 +19,14 @@ export interface HealthyWeightRange {
   maxKg: number;
   minLbs: number;
   maxLbs: number;
+  rangeLabel: string;
+}
+
+export interface WeightGoalProgress {
+  percent: number;
+  status: 'insufficient_data' | 'maintaining' | 'progress' | 'reached' | 'away';
+  label: string;
+  deltaKg: number;
 }
 
 /**
@@ -138,16 +146,70 @@ export function getBmiClassification(bmi: number, standard: 'who' | 'asian' = 'w
 }
 
 /**
- * Calculates healthy weight range (BMI 18.5 - 24.9) for a given height in cm.
+ * Calculates healthy weight range for a given height in cm.
+ * WHO adult reference: BMI 18.5 – 24.9; South Asian adult reference: BMI 18.5 – 22.9.
  */
-export function getHealthyWeightRange(heightCm: number): HealthyWeightRange {
+export function getHealthyWeightRange(
+  heightCm: number,
+  standard: 'who' | 'asian' = 'who'
+): HealthyWeightRange {
   const heightM = Math.max(1, heightCm) / 100;
   const heightSquared = heightM * heightM;
+  const maxBmi = standard === 'asian' ? 22.9 : 24.9;
   const minKg = Math.round(18.5 * heightSquared * 10) / 10;
-  const maxKg = Math.round(24.9 * heightSquared * 10) / 10;
+  const maxKg = Math.round(maxBmi * heightSquared * 10) / 10;
   const minLbs = Math.round(minKg * 2.20462 * 10) / 10;
   const maxLbs = Math.round(maxKg * 2.20462 * 10) / 10;
-  return { minKg, maxKg, minLbs, maxLbs };
+  return {
+    minKg,
+    maxKg,
+    minLbs,
+    maxLbs,
+    rangeLabel: standard === 'asian' ? '18.5 – 22.9' : '18.5 – 24.9',
+  };
+}
+
+/**
+ * Honest directional weight goal progress.
+ * Never fabricates positive percentages when moving away from the goal.
+ */
+export function calculateWeightGoalProgress(
+  initialWeightKg: number | undefined,
+  latestWeightKg: number | undefined,
+  goalWeightKg: number | undefined
+): WeightGoalProgress {
+  if (!initialWeightKg || !latestWeightKg || !goalWeightKg) {
+    return { percent: 0, status: 'insufficient_data', label: 'Log weight to track trend', deltaKg: 0 };
+  }
+
+  const deltaKg = Math.round((latestWeightKg - initialWeightKg) * 10) / 10;
+  const totalNeeded = goalWeightKg - initialWeightKg;
+
+  if (Math.abs(latestWeightKg - goalWeightKg) < 0.15) {
+    return { percent: 100, status: 'reached', label: 'At target weight', deltaKg };
+  }
+
+  if (Math.abs(totalNeeded) < 0.15) {
+    return { percent: 100, status: 'maintaining', label: 'Maintaining range', deltaKg };
+  }
+
+  const achieved = latestWeightKg - initialWeightKg;
+  const ratio = achieved / totalNeeded;
+
+  if (ratio < 0) {
+    return { percent: 0, status: 'away', label: 'Shifted away from target', deltaKg };
+  }
+
+  const pct = Math.min(100, Math.max(0, Math.round(ratio * 100)));
+  if (pct >= 100) {
+    return { percent: 100, status: 'reached', label: 'Target reached', deltaKg };
+  }
+  return {
+    percent: pct,
+    status: 'progress',
+    label: pct > 0 ? 'Moving toward target' : 'Steady baseline',
+    deltaKg,
+  };
 }
 
 /**

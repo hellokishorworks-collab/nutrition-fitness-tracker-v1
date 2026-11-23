@@ -1,7 +1,7 @@
 # Kio Health — Nutrition Accuracy Audit & Improvement Proposal
 
-> **Audit Date**: 2026-11-23 | **Scope**: Food recognition, portion estimation, verified Nepali/South Asian food database, ingredient-level & cooking-oil calculations, AI output validation, deterministic calculation architecture, and UI uncertainty indicators.
-> **Status**: Audit complete — awaiting approval before code implementation.
+> **Audit Date**: 2026-11-23 | **Implemented & Verified**: 2026-11-23 | **Scope**: Food recognition, portion estimation, verified Nepali/South Asian food database, ingredient-level & cooking-oil calculations, AI output validation, deterministic calculation architecture, and UI uncertainty indicators.
+> **Status**: **Implemented & Verified** (38/38 Vitest tests + Phase 3 & Phase 5 scripts + `tsc --noEmit` + `vite build` passing).
 
 ---
 
@@ -142,10 +142,24 @@ All improvements preserve the existing React + Express + Firestore architecture 
 
 ---
 
-## 4. Recommended Implementation Sequence
+## 4. Verified Implementation Summary (2026-11-23)
 
-To keep changes clean, reviewable, and regression-free, I recommend implementing this in **4 focused steps**:
-1. **Core Nutrition Engine & Verified DB**: Standardize Atwater/oil constants, upgrade `COMMON_FOOD_DATABASE` (`per100g`, `unitWeights`, ingredient recipes, ~75+ Nepali/South Asian foods, full micronutrients), fix `calculateMealTotals`, and add `scaleFoodItem` helpers.
-2. **Deterministic Parser & Server AI Validation/Grounding**: Fix `parseNaturalLanguageMeal` unit scaling & modifiers; fix `server.ts` prompt formula, structured `estimatedOilTsp`, Atwater/density validator, and deterministic DB grounding.
-3. **UI Integration & Uncertainty Indicators**: Wire `calculateMealWithStrongAi` into `AddFoodScreen`, fix micronutrient copying/scaling in `AddFoodScreen` / `PhotoAnalysisReviewScreen` / `MealReviewScreen`, align oil math, and surface clear provenance/confidence/oil-assumption indicators across review, diary, and daily report screens.
-4. **Tests, Build Verification & Docs Update**: Add comprehensive Vitest suites covering every rule above, run `npm run lint`, `npm test`, and `npm run build`, and update `docs/` with verified results.
+All 5 pillars above have been implemented while preserving the existing React + Express + Firestore architecture:
+
+- **Verified Catalog & Core Engine** (`src/data/verifiedFoods.ts`, `src/utils/nutritionCalculations.ts`, `src/types/index.ts`):
+  - Expanded catalog from 48 → **79 verified Nepali, South Asian & everyday global items** with canonical `per100g` macros/micronutrients, explicit `unitWeights`, `referenceSource` (`ICMR_IFCT_2017`, `NEPAL_DFTQC`, `USDA_FDC`, `COMPOSITE_RECIPE`), `defaultOilTsp`/`defaultSugarTsp`, and ingredient-level recipes for composite dishes.
+  - Standardized Available-Carb Atwater (`4P + 4*max(0, C - Fib) + 9F + 2Fib`) across **100% of catalog items (0 items >3% deviation)** and unified cooking fat/sugar constants (`COOKING_OIL_PER_TSP = 4.5g / 40.5 kcal`, `SUGAR_PER_TSP = 4g / 16 kcal`).
+  - Added deterministic `buildFoodItemFromDatabaseEntry`, `scaleFoodItemByQuantity`, `scaleFoodItemByGrams` (scaling both macros AND micronutrients), and fixed `calculateMealTotals` so unknown micronutrients stay `undefined` rather than `0`.
+- **Unit-Aware Parser & Ingredient Modifiers** (`parseNaturalLanguageMeal`):
+  - Fixed all empirically reproduced errors (`2 pieces chicken momo` → `44g`, `1 tbsp ghee` → `13.5g / 122 kcal`, `2 rotis with 1 tsp ghee` → `4.5g / 41 kcal` with zero double-counting, `milk tea without sugar` → `-4g carbs / -16 kcal`, `150g boiled chicken breast` → lean chicken breast, `buff momo`, `plain paneer`, `coke`, `without oil`, honest unrecognized fallback).
+- **Server-Side AI Prompt, Validation & Deterministic Grounding** (`server.ts`):
+  - Fixed system prompt Atwater formula (no longer double-counts fiber) and added structured `estimatedOilTsp` in `foodAnalysisResponseSchema`.
+  - Wired `validateAndGroundAiItem()` into both `/api/analyze-food-photo` and `/api/calculate-nutrition-ai`: deterministically computes macros/micros from verified DB `per100g` values for recognized staples, clamps `fiber <= carbs` and `P+C+F <= grams`, enforces `<= 900 kcal/100g`, and reconciles >8% Atwater mismatches with transparent `validationNotes`.
+- **UI Wiring & Uncertainty Transparency**:
+  - Created `src/components/common/NutritionConfidenceBadge.tsx` and surfaced plain-language provenance (`Nutrition Label`, `Weighed · Verified`, `Verified DB · Est. Portion`, `Photo · DB Grounded`, `AI Estimate`, `Needs Review`).
+  - Wired `calculateMealWithStrongAi()` into `AddFoodScreen.tsx` (with offline fallback badge), fixed Search DB micronutrient copying & live custom-gram preview, surfaced AI `oilAssumptions` + baseline oil tsp + `uncertaintyNotes` + all 9 micronutrients in `PhotoAnalysisReviewScreen.tsx`, unified micronutrient scaling in `MealReviewScreen.tsx`, and added estimate/data-quality indicators to `TodayDashboardScreen.tsx`, `DiaryHistoryScreen.tsx`, and `DailyReportScreen.tsx`.
+- **Verified Checks**:
+  - `npm run lint` (`tsc --noEmit`): **PASS (0 errors)**
+  - `npm test` (`vitest run`): **PASS (6 files, 38/38 tests — including 15 new nutrition accuracy tests)**
+  - `npm run build` (`vite build`): **PASS (263ms)**
+  - `tsx src/tests/phase3Verification.ts` & `phase5Verification.ts`: **PASS (79 items; 44/44 checks)**

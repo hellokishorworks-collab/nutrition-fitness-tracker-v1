@@ -1,41 +1,47 @@
-import React, { useState, useRef } from 'react';
+import React, { useId, useState } from 'react';
 import { MealEntry, UserTargets, WaterLog, WorkoutEntry, MealType } from '../../types';
 import { formatKcal, formatGrams } from '../../utils/nutritionCalculations';
-import { optimizeFoodImage } from '../../utils/imageOptimizer';
+import { getTimeOfDayGreeting, NEPAL_TIMEZONE } from '../../utils/nepalTime';
+import { VISUAL_ASSETS, getIllustrativeMealPhoto } from '../../config/assets';
 import {
   Camera,
   Search,
-  Sparkles,
   Plus,
   Droplets,
   Footprints,
-  FileText,
   ChevronRight,
-  Coffee,
-  Sun,
-  Moon,
-  Cookie,
-  Edit2,
   Trash2,
   Utensils,
-  RefreshCw,
-  Image as ImageIcon,
-  X,
-  AlertTriangle,
   Mic,
+  ScanLine,
+  ArrowRight,
+  Sparkles,
+  Lightbulb,
+  Bookmark,
 } from 'lucide-react';
 import { DateNavigator } from '../common/DateNavigator';
+import { getMealConfidenceStatus } from '../common/NutritionConfidenceBadge';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import {
+  BotanicalLeafBackdrop,
+  WaterGlassVisual,
+  ActivityBarsVisual,
+} from '../common/BotanicalArt';
 
 interface TodayDashboardScreenProps {
   selectedDate: string;
   onSelectDate: (date: string) => void;
+  timezone?: string;
+  userName?: string;
   meals: MealEntry[];
   waterLogs: WaterLog[];
   workouts: WorkoutEntry[];
   targets: UserTargets;
   onOpenAddFood: (mealType?: MealType, defaultTab?: 'photo' | 'search' | 'text' | 'label' | 'voice') => void;
-  onOpenPhotoReview: (photoSrc: string, mealType?: MealType) => void;
-  onOpenScanFood?: () => void;
+  onOpenScanFood: () => void;
+  onOpenLogFoodSheet?: () => void;
+  onOpenDiary?: () => void;
+  onOpenSavedMeals?: () => void;
   onOpenWaterTracker: () => void;
   onOpenWorkoutTracker: () => void;
   onOpenMealDetails: (meal: MealEntry) => void;
@@ -44,16 +50,34 @@ interface TodayDashboardScreenProps {
   onEndDay: () => void;
 }
 
+const MEAL_DOT_COLOR: Record<MealType, string> = {
+  breakfast: 'var(--macro-protein)',
+  lunch: 'var(--macro-carbs)',
+  dinner: 'var(--macro-fat)',
+  snack: 'var(--macro-fiber)',
+};
+
+const MEAL_LABELS: Record<MealType, string> = {
+  breakfast: 'Breakfast',
+  lunch: 'Lunch',
+  dinner: 'Dinner',
+  snack: 'Snacks',
+};
+
 export const TodayDashboardScreen: React.FC<TodayDashboardScreenProps> = ({
   selectedDate,
   onSelectDate,
+  timezone = NEPAL_TIMEZONE,
+  userName = 'Friend',
   meals,
   waterLogs,
   workouts,
   targets,
   onOpenAddFood,
-  onOpenPhotoReview,
   onOpenScanFood,
+  onOpenLogFoodSheet,
+  onOpenDiary,
+  onOpenSavedMeals,
   onOpenWaterTracker,
   onOpenWorkoutTracker,
   onOpenMealDetails,
@@ -61,17 +85,12 @@ export const TodayDashboardScreen: React.FC<TodayDashboardScreenProps> = ({
   onQuickAddWater,
   onEndDay,
 }) => {
-  // Photo modal & processing state
-  const [showPhotoModal, setShowPhotoModal] = useState(false);
-  const [selectedMealTypeForScan, setSelectedMealTypeForScan] = useState<MealType>('lunch');
-  const [isCompressing, setIsCompressing] = useState(false);
-  const [compressionError, setCompressionError] = useState<string | null>(null);
+  const [mealPendingDelete, setMealPendingDelete] = useState<MealEntry | null>(null);
+  const ringGradId = useId().replace(/:/g, '');
 
-  // File input refs for native camera and photo library
-  const cameraInputRef = useRef<HTMLInputElement>(null);
-  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const greeting = getTimeOfDayGreeting(timezone);
 
-  // Aggregate today's nutrition
+  // Daily aggregates (strictly computed from live application data)
   const dayMeals = meals.filter((m) => m.date === selectedDate);
   const totalCalories = dayMeals.reduce((acc, m) => acc + (m.totalCalories || 0), 0);
   const totalProtein = dayMeals.reduce((acc, m) => acc + (m.totalProtein || 0), 0);
@@ -79,12 +98,14 @@ export const TodayDashboardScreen: React.FC<TodayDashboardScreenProps> = ({
   const totalFat = dayMeals.reduce((acc, m) => acc + (m.totalFat || 0), 0);
   const totalFiber = dayMeals.reduce((acc, m) => acc + (m.totalFiber || 0), 0);
 
-  // Water aggregate
   const dayWater = waterLogs.filter((w) => w.date === selectedDate);
   const hasWaterLogged = dayWater.length > 0;
   const totalWaterMl = dayWater.reduce((acc, w) => acc + (w.amountMl || 0), 0);
+  const waterTargetMl = targets.waterMl || 3000;
+  const waterPercent = Math.min(100, Math.round((totalWaterMl / waterTargetMl) * 100));
+  const waterLiters = (totalWaterMl / 1000).toFixed(totalWaterMl % 1000 === 0 ? 1 : 2).replace(/\.00$/, '.0');
+  const waterTargetLiters = (waterTargetMl / 1000).toFixed(waterTargetMl % 1000 === 0 ? 1 : 1);
 
-  // Workout aggregate
   const dayWorkouts = workouts.filter((w) => w.date === selectedDate);
   const hasWorkoutLogged = dayWorkouts.length > 0;
   const totalWorkoutMinutes = dayWorkouts.reduce((acc, w) => acc + (w.durationMinutes || 0), 0);
@@ -93,667 +114,664 @@ export const TodayDashboardScreen: React.FC<TodayDashboardScreenProps> = ({
   const loggedSteps = hasStepsLogged
     ? workoutsWithSteps.reduce((acc, w) => acc + (w.stepsReported || 0), 0)
     : undefined;
+  const stepTarget = targets.dailySteps || 8500;
+  const activeMinTarget = targets.activeMinutes || 45;
+  const activityRatio = loggedSteps !== undefined
+    ? Math.min(1, loggedSteps / stepTarget)
+    : hasWorkoutLogged
+    ? Math.min(1, totalWorkoutMinutes / activeMinTarget)
+    : 0;
 
-  // Calorie calculations - strictly from food intake, never subtracting exercise calories
+  // Calorie budget strictly from food intake — non-punitive presentation
   const targetCalories = targets.dailyCalories || 2200;
   const remainingCalories = targetCalories - totalCalories;
-  const calPercent = Math.round((totalCalories / targetCalories) * 100);
-
-  // Circular progress SVG calculations
-  const radius = 54;
-  const circumference = 2 * Math.PI * radius; // ~339.29
   const progressRatio = Math.min(Math.max(totalCalories / targetCalories, 0), 1);
+
+  const radius = 50;
+  const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference * (1 - progressRatio);
 
-  // Meal types configuration
-  const mealSections: { type: MealType; title: string; icon: React.ReactNode }[] = [
-    { type: 'breakfast', title: 'Breakfast', icon: <Coffee className="w-4 h-4 text-[#6B6B6B]" /> },
-    { type: 'lunch', title: 'Lunch', icon: <Sun className="w-4 h-4 text-[#6B6B6B]" /> },
-    { type: 'dinner', title: 'Dinner', icon: <Moon className="w-4 h-4 text-[#6B6B6B]" /> },
-    { type: 'snack', title: 'Snacks', icon: <Cookie className="w-4 h-4 text-[#6B6B6B]" /> },
+  const primaryMacros = [
+    { label: 'Protein', value: totalProtein, target: targets.proteinGrams || 120, color: 'var(--macro-protein)' },
+    { label: 'Carbs', value: totalCarbs, target: targets.carbsGrams || 250, color: 'var(--macro-carbs)' },
+    { label: 'Fats', value: totalFat, target: targets.fatGrams || 65, color: 'var(--macro-fat)' },
   ];
+  const fiberTarget = targets.fiberGrams || 30;
+  const fiberPct = Math.min(100, Math.round((totalFiber / fiberTarget) * 100));
 
-  // Photo Selection & Compression Handler
-  const handlePhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setIsCompressing(true);
-    setCompressionError(null);
-
-    try {
-      const optimized = await optimizeFoodImage(file, 1280, 0.82);
-      setShowPhotoModal(false);
-      onOpenPhotoReview(optimized.dataUrl, selectedMealTypeForScan);
-    } catch (err: any) {
-      console.error('Photo optimization error:', err);
-      setCompressionError(err.message || 'Unable to prepare image. Please select a JPEG or PNG photo.');
-    } finally {
-      setIsCompressing(false);
-      // Reset input value so same file can be re-selected if needed
-      e.target.value = '';
+  // Contextual, non-punitive Healthy Tip derived from real daily data
+  const healthyTip = (() => {
+    if (dayMeals.length === 0) {
+      return 'Start your day with a balanced plate—snap a photo or speak what you ate to see your macros effortlessly.';
     }
-  };
+    if (totalFiber < fiberTarget * 0.5) {
+      return 'Add more colorful vegetables, seasonal saag, or lentils for extra fiber, vitamins, and minerals!';
+    }
+    if (waterPercent < 45) {
+      return 'Keep a glass of water nearby—steady sips throughout the day support energy and digestion.';
+    }
+    if (totalProtein < (targets.proteinGrams || 120) * 0.5) {
+      return 'Pair dal, eggs, yogurt, or lean protein with your next meal for steady afternoon fullness.';
+    }
+    return 'Great rhythm today—combine colorful vegetables, whole grains, and mindful hydration to finish strong.';
+  })();
 
-  const handleLaunchSample = (samplePath: string) => {
-    setShowPhotoModal(false);
-    onOpenPhotoReview(samplePath, selectedMealTypeForScan);
-  };
+  const mealTypesOrder: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
+  const orderedMeals = [...dayMeals].sort(
+    (a, b) => mealTypesOrder.indexOf(a.mealType) - mealTypesOrder.indexOf(b.mealType)
+  );
+  const loggedMealTypes = new Set(dayMeals.map((m) => m.mealType));
+  const missingCoreMealTypes = (['breakfast', 'lunch', 'dinner', 'snack'] as MealType[]).filter(
+    (t) => !loggedMealTypes.has(t)
+  );
 
   return (
-    <div className="max-w-xl mx-auto px-4 py-3 pb-24">
-      {/* 1. Date Navigator */}
-      <DateNavigator selectedDate={selectedDate} onSelectDate={onSelectDate} />
+    <div className="max-w-2xl lg:max-w-5xl mx-auto px-4 pt-3 pb-safe-nav animate-fade-in">
+      {/* 1. Botanical Editorial Greeting Hero + Date Pill */}
+      <section className="relative overflow-hidden rounded-3xl pb-4 mb-1" aria-label="Welcome and date">
+        <BotanicalLeafBackdrop className="w-48 h-44 sm:w-56 sm:h-52 absolute -right-8 -top-6 opacity-90" />
 
-      {/* 2. Hero Daily Nutrition Summary Card */}
-      <div className="bg-white border border-[#EAEAE7] rounded-2xl p-4 sm:p-5 mb-4 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-base font-semibold text-[#171717] tracking-tight">
-            Today's Nutrition
-          </h2>
-          <span className="text-xs font-medium text-[#6B6B6B]">
-            {dayMeals.length} {dayMeals.length === 1 ? 'meal' : 'meals'} logged
-          </span>
+        <div className="relative z-10 pr-12 sm:pr-24">
+          <h1 className="font-serif-display text-[28px] sm:text-[34px] font-bold text-ink tracking-tight leading-[1.12]">
+            {greeting},{' '}
+            <span className="block sm:inline">{userName}!</span>
+          </h1>
+          <p className="text-[13px] sm:text-sm text-ink-muted mt-1.5 flex items-center gap-1.5">
+            <span>Make today count with healthy choices</span>
+            <Sparkles className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--macro-carbs)' }} aria-hidden="true" />
+          </p>
         </div>
 
-        {/* Circular Progress & Key Values */}
-        <div className="flex flex-col sm:flex-row items-center justify-around gap-5 mb-5">
-          {/* Circular Indicator */}
-          <div className="relative w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center shrink-0">
-            <svg className="w-32 h-32 sm:w-36 sm:h-36 transform -rotate-90" viewBox="0 0 128 128">
-              {/* Background Track */}
-              <circle
-                cx="64"
-                cy="64"
-                r={radius}
-                stroke="#EAEAE7"
-                strokeWidth="8"
-                fill="none"
-              />
-              {/* Active Progress */}
-              <circle
-                cx="64"
-                cy="64"
-                r={radius}
-                stroke="#0B8062"
-                strokeWidth="8"
-                fill="none"
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeDashoffset}
-                strokeLinecap="round"
-                className="transition-all duration-700 ease-out"
-              />
-            </svg>
+        <div className="relative z-10 mt-3.5">
+          <DateNavigator
+            selectedDate={selectedDate}
+            onSelectDate={onSelectDate}
+            timezone={timezone}
+            variant="pill"
+          />
+        </div>
+      </section>
 
-            {/* Inner Content */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span className="text-[10px] font-semibold text-[#6B6B6B] uppercase tracking-wider leading-none mb-1">
-                Eaten
-              </span>
-              <span className="text-2xl sm:text-3xl font-bold text-[#171717] tabular-nums leading-tight">
-                {formatKcal(totalCalories)}
-              </span>
-              <span className="text-[11px] text-[#6B6B6B] font-medium leading-none">
-                kcal
-              </span>
-            </div>
-          </div>
-
-          {/* Calorie Stats Breakdown */}
-          <div className="w-full sm:w-auto flex flex-col justify-center space-y-2 text-left">
-            <div className="flex items-baseline justify-between sm:justify-start gap-4">
-              <span className="text-xs text-[#6B6B6B]">Daily Target</span>
-              <span className="text-sm font-semibold text-[#171717] tabular-nums">
-                {formatKcal(targetCalories)} kcal
-              </span>
-            </div>
-
-            <div className="flex items-baseline justify-between sm:justify-start gap-4">
-              <span className="text-xs text-[#6B6B6B]">Remaining</span>
+      {/* Main Responsive Layout: 1-column mobile, balanced 12-column desktop */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+        {/* LEFT COLUMN: Nutrition Overview + Log Food CTA + Shortcuts + Hydration & Activity */}
+        <div className="lg:col-span-6 space-y-3.5">
+          {/* 2. Nutrition Overview Card (Reference Image 1 Ring + Bars & Reference Image 2 Daily Balance clarity) */}
+          <section className="kio-card p-4 sm:p-5" aria-label="Daily nutrition summary">
+            {/* Compact Daily Balance Header */}
+            <div className="flex items-center justify-between gap-2 mb-3.5">
+              <div>
+                <h2 className="font-serif-display text-base sm:text-lg font-bold text-ink leading-tight">
+                  Daily Balance
+                </h2>
+                <p className="text-[11px] text-ink-muted mt-0.5 tabular-nums">
+                  {dayMeals.length} {dayMeals.length === 1 ? 'meal' : 'meals'} logged
+                </p>
+              </div>
               <span
-                className={`text-sm font-semibold tabular-nums ${
-                  remainingCalories >= 0 ? 'text-[#0B8062]' : 'text-[#D64545]'
+                className={`text-[11px] font-semibold px-2.5 py-1 rounded-full tabular-nums ${
+                  remainingCalories >= 0
+                    ? 'bg-accent-soft text-accent-text'
+                    : 'bg-warn-soft text-warn-text border border-warn-line'
                 }`}
               >
                 {remainingCalories >= 0
                   ? `${formatKcal(remainingCalories)} kcal left`
-                  : `+${formatKcal(Math.abs(remainingCalories))} kcal over`}
+                  : `${formatKcal(Math.abs(remainingCalories))} kcal above`}
               </span>
             </div>
 
-            <div className="flex items-baseline justify-between sm:justify-start gap-4">
-              <span className="text-xs text-[#6B6B6B]">Progress</span>
-              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-[#E4F6EF] text-[#0B8062] tabular-nums">
-                {calPercent}% of target
-              </span>
-            </div>
-          </div>
-        </div>
+            {/* Side-by-side Calorie Ring + Horizontal Macro Progress Bars */}
+            <div className="flex items-center gap-3.5 sm:gap-5">
+              {/* Circular Calorie Progress Ring */}
+              <div className="relative w-[114px] h-[114px] sm:w-[128px] sm:h-[128px] flex items-center justify-center shrink-0">
+                <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120" aria-hidden="true">
+                  <defs>
+                    <linearGradient id={`calRing-${ringGradId}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="var(--accent-gradient-start)" />
+                      <stop offset="100%" stopColor="var(--accent-gradient-end)" />
+                    </linearGradient>
+                  </defs>
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r={radius}
+                    stroke="var(--track-bg)"
+                    strokeWidth="9.5"
+                    fill="none"
+                  />
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r={radius}
+                    stroke={remainingCalories >= 0 ? `url(#calRing-${ringGradId})` : 'var(--macro-carbs)'}
+                    strokeWidth="9.5"
+                    fill="none"
+                    strokeDasharray={circumference}
+                    strokeDashoffset={strokeDashoffset}
+                    strokeLinecap="round"
+                    className="transition-all duration-500 ease-out"
+                  />
+                </svg>
 
-        {/* 4 Core Compact Macronutrients Progress Bars */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3.5 border-t border-[#EAEAE7]">
-          {/* Protein */}
-          <div className="bg-[#F5F5F3] rounded-xl p-2.5">
-            <div className="flex items-center justify-between text-[11px] mb-1">
-              <span className="font-medium text-[#171717]">Protein</span>
-              <span className="text-[#6B6B6B] tabular-nums text-[10px]">
-                {targets.proteinGrams ? `${targets.proteinGrams}g` : '—'}
-              </span>
-            </div>
-            <div className="text-sm font-bold text-[#171717] tabular-nums">
-              {formatGrams(totalProtein)}
-              <span className="text-[11px] font-normal text-[#6B6B6B] ml-0.5">g</span>
-            </div>
-            <div className="w-full bg-[#EAEAE7] rounded-full h-1.5 mt-1.5 overflow-hidden">
-              <div
-                className="bg-[#5B9BD5] h-full rounded-full transition-all duration-500"
-                style={{
-                  width: `${Math.min((totalProtein / (targets.proteinGrams || 120)) * 100, 100)}%`,
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Carbs */}
-          <div className="bg-[#F5F5F3] rounded-xl p-2.5">
-            <div className="flex items-center justify-between text-[11px] mb-1">
-              <span className="font-medium text-[#171717]">Carbs</span>
-              <span className="text-[#6B6B6B] tabular-nums text-[10px]">
-                {targets.carbsGrams ? `${targets.carbsGrams}g` : '—'}
-              </span>
-            </div>
-            <div className="text-sm font-bold text-[#171717] tabular-nums">
-              {formatGrams(totalCarbs)}
-              <span className="text-[11px] font-normal text-[#6B6B6B] ml-0.5">g</span>
-            </div>
-            <div className="w-full bg-[#EAEAE7] rounded-full h-1.5 mt-1.5 overflow-hidden">
-              <div
-                className="bg-[#E3A83B] h-full rounded-full transition-all duration-500"
-                style={{
-                  width: `${Math.min((totalCarbs / (targets.carbsGrams || 250)) * 100, 100)}%`,
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Fat */}
-          <div className="bg-[#F5F5F3] rounded-xl p-2.5">
-            <div className="flex items-center justify-between text-[11px] mb-1">
-              <span className="font-medium text-[#171717]">Fat</span>
-              <span className="text-[#6B6B6B] tabular-nums text-[10px]">
-                {targets.fatGrams ? `${targets.fatGrams}g` : '—'}
-              </span>
-            </div>
-            <div className="text-sm font-bold text-[#171717] tabular-nums">
-              {formatGrams(totalFat)}
-              <span className="text-[11px] font-normal text-[#6B6B6B] ml-0.5">g</span>
-            </div>
-            <div className="w-full bg-[#EAEAE7] rounded-full h-1.5 mt-1.5 overflow-hidden">
-              <div
-                className="bg-[#E07A5F] h-full rounded-full transition-all duration-500"
-                style={{
-                  width: `${Math.min((totalFat / (targets.fatGrams || 65)) * 100, 100)}%`,
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Fiber */}
-          <div className="bg-[#F5F5F3] rounded-xl p-2.5">
-            <div className="flex items-center justify-between text-[11px] mb-1">
-              <span className="font-medium text-[#171717]">Fiber</span>
-              <span className="text-[#6B6B6B] tabular-nums text-[10px]">
-                {targets.fiberGrams ? `${targets.fiberGrams}g` : '—'}
-              </span>
-            </div>
-            <div className="text-sm font-bold text-[#171717] tabular-nums">
-              {formatGrams(totalFiber)}
-              <span className="text-[11px] font-normal text-[#6B6B6B] ml-0.5">g</span>
-            </div>
-            <div className="w-full bg-[#EAEAE7] rounded-full h-1.5 mt-1.5 overflow-hidden">
-              <div
-                className="bg-[#7FA8A0] h-full rounded-full transition-all duration-500"
-                style={{
-                  width: `${Math.min((totalFiber / (targets.fiberGrams || 30)) * 100, 100)}%`,
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Primary Action Zone: Prominent "Scan Food" Button & Secondary Actions */}
-      <div className="mb-5 space-y-2.5">
-        {/* Primary Hero Button: Scan Food */}
-        <button
-          onClick={onOpenScanFood || (() => setShowPhotoModal(true))}
-          className="w-full flex items-center justify-between p-3.5 sm:p-4 rounded-2xl bg-[#0B8062] hover:bg-[#096e54] text-white shadow-xs active:scale-[0.99] transition cursor-pointer group"
-          aria-label="Scan food with camera"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-              <Camera className="w-5 h-5 text-white" />
-            </div>
-            <div className="text-left">
-              <span className="text-base font-semibold block leading-tight">
-                Scan Food
-              </span>
-              <span className="text-xs text-white/80 block mt-0.5">
-                Instant AI breakdown for Nepali &amp; global meals
-              </span>
-            </div>
-          </div>
-          <ChevronRight className="w-5 h-5 text-white/70 group-hover:translate-x-0.5 transition" />
-        </button>
-
-        {/* Secondary Quick Log Actions: Voice Entry, Search, Text */}
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            onClick={() => onOpenAddFood(undefined, 'voice')}
-            className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-2.5 px-2 rounded-xl bg-[#E4F6EF] border border-[#0B8062]/25 hover:border-[#0B8062] text-[#0B8062] font-semibold transition cursor-pointer min-h-[44px] shadow-2xs group"
-            aria-label="Voice Food Entry"
-          >
-            <Mic className="w-4 h-4 text-[#0B8062] group-hover:scale-110 transition-transform" />
-            <span className="text-[11px] sm:text-xs">Voice</span>
-          </button>
-
-          <button
-            onClick={() => onOpenAddFood(undefined, 'search')}
-            className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-2.5 px-2 rounded-xl bg-white border border-[#EAEAE7] hover:border-[#0B8062]/50 text-[#171717] font-semibold transition cursor-pointer min-h-[44px]"
-          >
-            <Search className="w-4 h-4 text-[#6B6B6B]" />
-            <span className="text-[11px] sm:text-xs">Search</span>
-          </button>
-
-          <button
-            onClick={() => onOpenAddFood(undefined, 'text')}
-            className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-2.5 px-2 rounded-xl bg-white border border-[#EAEAE7] hover:border-[#0B8062]/50 text-[#171717] font-semibold transition cursor-pointer min-h-[44px]"
-          >
-            <Sparkles className="w-4 h-4 text-[#6B6B6B]" />
-            <span className="text-[11px] sm:text-xs">Text</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Hidden File Inputs for Direct Camera and Gallery */}
-      <input
-        ref={cameraInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        onChange={handlePhotoFile}
-        className="hidden"
-        aria-label="Capture with Camera"
-      />
-      <input
-        ref={galleryInputRef}
-        type="file"
-        accept="image/*"
-        onChange={handlePhotoFile}
-        className="hidden"
-        aria-label="Select from Library"
-      />
-
-      {/* 4. Today's Meals Section */}
-      <div className="mb-5">
-        <div className="flex items-center justify-between mb-2.5">
-          <h3 className="text-sm font-semibold text-[#171717] tracking-tight">
-            Today's Meals
-          </h3>
-          <span className="text-xs text-[#6B6B6B]">
-            {formatKcal(totalCalories)} kcal total
-          </span>
-        </div>
-
-        <div className="space-y-3">
-          {mealSections.map(({ type, title, icon }) => {
-            const typeMeals = dayMeals.filter((m) => m.mealType === type);
-            const typeCalories = typeMeals.reduce((acc, m) => acc + (m.totalCalories || 0), 0);
-
-            return (
-              <div
-                key={type}
-                className="bg-white border border-[#EAEAE7] rounded-2xl p-3.5 shadow-[0_1px_3px_rgba(0,0,0,0.02)]"
-              >
-                {/* Meal Header */}
-                <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#EAEAE7]">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-[#F5F5F3] flex items-center justify-center">
-                      {icon}
-                    </div>
-                    <span className="text-sm font-semibold text-[#171717]">
-                      {title}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {typeMeals.length > 0 && (
-                      <span className="text-xs font-semibold text-[#171717] tabular-nums">
-                        {formatKcal(typeCalories)} kcal
-                      </span>
-                    )}
-                    <button
-                      onClick={() => onOpenAddFood(type)}
-                      aria-label={`Add food to ${title}`}
-                      className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#E4F6EF] hover:bg-[#d0f0e4] text-[#0B8062] transition cursor-pointer min-h-[32px] min-w-[32px]"
-                      title={`Add food to ${title}`}
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
-                  </div>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+                  <span className="text-[22px] sm:text-2xl font-extrabold text-ink tabular-nums tracking-tight leading-none">
+                    {formatKcal(totalCalories)}
+                  </span>
+                  <span className="text-[11px] font-medium text-ink-muted tabular-nums mt-1 leading-none">
+                    / {formatKcal(targetCalories)}
+                  </span>
+                  <span className="text-[10px] font-semibold text-ink-muted mt-0.5 leading-none">
+                    kcal
+                  </span>
                 </div>
+              </div>
 
-                {/* Meal Items or Low-Friction Add Button */}
-                {typeMeals.length === 0 ? (
-                  <button
-                    onClick={() => onOpenAddFood(type)}
-                    className="w-full py-2 px-3 rounded-xl border border-dashed border-[#EAEAE7] hover:border-[#0B8062] text-[#6B6B6B] hover:text-[#0B8062] bg-[#FAFAF9] flex items-center justify-center gap-1.5 text-xs font-medium transition cursor-pointer min-h-[38px]"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Log {title.toLowerCase()}</span>
-                  </button>
-                ) : (
-                  <div className="divide-y divide-[#EAEAE7]/60">
-                    {typeMeals.map((meal) => (
-                      <div
-                        key={meal.id}
-                        className="py-2.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3 group"
-                      >
-                        {/* Food Details & Thumbnail */}
-                        <div
-                          onClick={() => onOpenMealDetails(meal)}
-                          className="flex items-center gap-2.5 min-w-0 cursor-pointer flex-1"
-                        >
-                          <div className="w-9 h-9 rounded-full shrink-0 overflow-hidden bg-[#F5F5F3] border border-[#EAEAE7] flex items-center justify-center">
-                            {meal.photoUrl ? (
-                              <img
-                                src={meal.photoUrl}
-                                alt={meal.title}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <Utensils className="w-4 h-4 text-[#6B6B6B]" />
-                            )}
-                          </div>
+              {/* Vertical hairline divider */}
+              <div className="w-px self-stretch bg-line shrink-0 my-1" aria-hidden="true" />
 
-                          <div className="min-w-0 flex-1">
-                            <h4 className="text-xs sm:text-sm font-medium text-[#171717] truncate leading-tight group-hover:text-[#0B8062] transition">
-                              {meal.title}
-                            </h4>
-                            <div className="text-[11px] text-[#6B6B6B] truncate mt-0.5">
-                              {meal.foodItems.map((item) => item.name).join(', ') || '1 serving'}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Calories & Action Controls */}
-                        <div className="flex items-center gap-2 shrink-0">
-                          <div className="text-right">
-                            <span className="text-xs font-semibold text-[#171717] tabular-nums block">
-                              {formatKcal(meal.totalCalories)} kcal
-                            </span>
-                            <span className="text-[10px] text-[#6B6B6B] tabular-nums">
-                              P: {formatGrams(meal.totalProtein)}g
-                            </span>
-                          </div>
-
-                          <div className="flex items-center">
-                            <button
-                              onClick={() => onOpenMealDetails(meal)}
-                              aria-label={`Edit ${meal.title}`}
-                              className="p-1.5 rounded-lg text-[#6B6B6B] hover:text-[#171717] hover:bg-[#F5F5F3] transition cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center"
-                              title="Edit meal"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-
-                            {onDeleteMeal && (
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (window.confirm(`Delete "${meal.title}"?`)) {
-                                    onDeleteMeal(meal.id);
-                                  }
-                                }}
-                                aria-label={`Delete ${meal.title}`}
-                                className="p-1.5 rounded-lg text-[#6B6B6B] hover:text-[#D64545] hover:bg-red-50 transition cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center"
-                                title="Delete meal"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
+              {/* Macro Progress Bars (Protein, Carbs, Fats) */}
+              <div className="flex-1 min-w-0 space-y-2.5">
+                {primaryMacros.map((m) => {
+                  const pct = Math.min(100, Math.round((m.value / m.target) * 100));
+                  return (
+                    <div key={m.label} className="space-y-1">
+                      <div className="flex items-baseline justify-between gap-1 text-[11px] sm:text-xs">
+                        <span className="flex items-center gap-1.5 font-semibold text-ink truncate">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: m.color }}
+                            aria-hidden="true"
+                          />
+                          <span>{m.label}</span>
+                        </span>
+                        <div className="flex items-baseline gap-1.5 shrink-0 tabular-nums">
+                          <span className="text-ink-muted text-[11px]">
+                            <strong className="text-ink font-semibold">{formatGrams(m.value)}g</strong>
+                            /{m.target}g
+                          </span>
+                          <span className="text-[11px] font-bold text-ink w-7 text-right">
+                            {pct}%
+                          </span>
                         </div>
                       </div>
-                    ))}
+                      <div
+                        className="w-full rounded-full h-1.5 overflow-hidden"
+                        style={{ backgroundColor: 'var(--track-bg)' }}
+                      >
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{ width: `${pct}%`, backgroundColor: m.color }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Subtle Fiber Bar Footer */}
+            <div className="mt-3.5 pt-3 border-t border-line/80 flex items-center gap-3">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-ink shrink-0">
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ backgroundColor: 'var(--macro-fiber)' }}
+                  aria-hidden="true"
+                />
+                Fiber
+              </span>
+              <div
+                className="flex-1 rounded-full h-1.5 overflow-hidden"
+                style={{ backgroundColor: 'var(--track-bg)' }}
+              >
+                <div
+                  className="h-full rounded-full transition-all duration-500"
+                  style={{ width: `${fiberPct}%`, backgroundColor: 'var(--macro-fiber)' }}
+                />
+              </div>
+              <span className="text-[11px] text-ink-muted tabular-nums shrink-0">
+                <strong className="text-ink font-semibold">{formatGrams(totalFiber)}g</strong> / {fiberTarget}g
+              </span>
+            </div>
+          </section>
+
+          {/* 3. Large Botanical Emerald Primary Log Food CTA */}
+          <button
+            type="button"
+            onClick={onOpenLogFoodSheet || onOpenScanFood}
+            className="w-full kio-cta-primary rounded-full px-5 py-3.5 flex items-center justify-between cursor-pointer min-h-[54px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+            aria-label="Log Food"
+          >
+            <span className="w-8 h-8 shrink-0" aria-hidden="true" />
+            <span className="flex items-center gap-2.5">
+              <Camera className="w-5 h-5 stroke-[2.1] text-white" />
+              <span className="font-serif-display text-[17px] font-bold tracking-tight text-white">
+                Log Food
+              </span>
+            </span>
+            <span className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+              <ArrowRight className="w-4 h-4 text-white stroke-[2.25]" />
+            </span>
+          </button>
+
+          {/* 4. Scan, Search & Voice Shortcut Pills */}
+          <div className="grid grid-cols-3 gap-2.5">
+            <button
+              type="button"
+              onClick={onOpenScanFood}
+              className="kio-pill flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs sm:text-[13px] font-semibold text-ink cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <ScanLine className="w-4 h-4 text-accent-text stroke-[2]" />
+              <span>Scan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenAddFood(undefined, 'search')}
+              className="kio-pill flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs sm:text-[13px] font-semibold text-ink cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <Search className="w-4 h-4 text-accent-text stroke-[2]" />
+              <span>Search</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenAddFood(undefined, 'voice')}
+              className="kio-pill flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs sm:text-[13px] font-semibold text-ink cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <Mic className="w-4 h-4 text-accent-text stroke-[2]" />
+              <span>Voice</span>
+            </button>
+          </div>
+
+          {/* 5. Side-by-Side Hydration & Activity Cards */}
+          <div className="grid grid-cols-2 gap-3">
+            {/* Hydration Card */}
+            <div className="kio-card-interactive p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
+              <button
+                type="button"
+                onClick={onOpenWaterTracker}
+                className="w-full text-left flex items-start justify-between gap-1.5 cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                aria-label="Open Hydration Tracker"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <Droplets
+                      className="w-4 h-4 shrink-0"
+                      style={{ color: 'var(--hydration-blue)' }}
+                    />
+                    <span className="text-xs sm:text-[13px] font-bold text-ink truncate">
+                      Hydration
+                    </span>
+                  </div>
+                  <div className="text-base sm:text-lg font-extrabold text-ink tabular-nums leading-tight">
+                    {waterLiters}
+                    <span className="text-xs font-medium text-ink-muted ml-1">
+                      / {waterTargetLiters} L
+                    </span>
+                  </div>
+                  {!hasWaterLogged && (
+                    <span className="text-[10px] text-ink-muted block mt-0.5">Tap to log</span>
+                  )}
+                </div>
+
+                <div className="flex flex-col items-center shrink-0">
+                  <WaterGlassVisual percent={waterPercent} size="sm" />
+                  <span
+                    className="text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums -mt-1"
+                    style={{
+                      backgroundColor: 'var(--hydration-soft)',
+                      color: 'var(--hydration-blue)',
+                    }}
+                  >
+                    {waterPercent}%
+                  </span>
+                </div>
+              </button>
+
+              <div className="space-y-2">
+                <div
+                  className="w-full rounded-full h-1.5 overflow-hidden"
+                  style={{ backgroundColor: 'var(--track-bg)' }}
+                >
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: `${waterPercent}%`,
+                      backgroundColor: 'var(--hydration-blue)',
+                    }}
+                  />
+                </div>
+
+                {onQuickAddWater && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onQuickAddWater(250)}
+                      aria-label="Add 250 ml water"
+                      className="flex-1 py-1 text-[11px] font-semibold rounded-lg bg-subtle hover:bg-elevated text-ink transition cursor-pointer min-h-[30px]"
+                    >
+                      +250ml
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onQuickAddWater(500)}
+                      aria-label="Add 500 ml water"
+                      className="flex-1 py-1 text-[11px] font-semibold rounded-lg bg-subtle hover:bg-elevated text-ink transition cursor-pointer min-h-[30px]"
+                    >
+                      +500ml
+                    </button>
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 5. Hydration & Activity Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-5">
-        {/* Hydration Card with 1-Tap Quick Add */}
-        <div className="bg-white border border-[#EAEAE7] rounded-2xl p-3.5 flex items-center justify-between shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-          <div
-            onClick={onOpenWaterTracker}
-            className="flex items-center gap-2.5 cursor-pointer flex-1"
-          >
-            <div className="w-9 h-9 rounded-xl bg-[#E4F6EF] flex items-center justify-center text-[#0B8062] shrink-0">
-              <Droplets className="w-4 h-4" />
             </div>
-            <div>
-              <span className="text-[10px] font-semibold text-[#6B6B6B] uppercase tracking-wider block">
-                Hydration
-              </span>
-              {hasWaterLogged ? (
-                <span className="text-xs sm:text-sm font-semibold text-[#171717] tabular-nums">
-                  {totalWaterMl}{' '}
-                  <span className="text-[11px] font-normal text-[#6B6B6B]">
-                    / {targets.waterMl || 3000} ml
-                  </span>
-                </span>
-              ) : (
-                <span className="text-xs font-medium text-[#6B6B6B]">
-                  Not logged
-                </span>
-              )}
-            </div>
-          </div>
 
-          {/* Quick-add +250ml pill */}
-          {onQuickAddWater && (
+            {/* Activity Card */}
             <button
-              onClick={() => onQuickAddWater(250)}
-              className="py-1.5 px-2.5 text-xs font-semibold bg-[#E4F6EF] hover:bg-[#d0f0e4] text-[#0B8062] rounded-lg transition cursor-pointer shrink-0 min-h-[36px]"
-              title="Quick add 250ml water"
+              type="button"
+              onClick={onOpenWorkoutTracker}
+              className="kio-card-interactive p-3.5 sm:p-4 text-left flex flex-col justify-between gap-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              aria-label="Open Activity and Workouts"
             >
-              +250ml
-            </button>
-          )}
-        </div>
-
-        {/* Movement & Workouts Card */}
-        <div
-          onClick={onOpenWorkoutTracker}
-          className="bg-white border border-[#EAEAE7] hover:border-[#0B8062]/40 rounded-2xl p-3.5 flex items-center justify-between cursor-pointer transition shadow-[0_1px_3px_rgba(0,0,0,0.02)]"
-        >
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#F5F5F3] flex items-center justify-center text-[#6B6B6B] shrink-0">
-              <Footprints className="w-4 h-4" />
-            </div>
-            <div>
-              <span className="text-[10px] font-semibold text-[#6B6B6B] uppercase tracking-wider block">
-                Movement
-              </span>
-              {hasStepsLogged || hasWorkoutLogged ? (
-                <span className="text-xs sm:text-sm font-semibold text-[#171717] tabular-nums">
-                  {loggedSteps !== undefined ? `${loggedSteps.toLocaleString()} steps` : ''}
-                  {loggedSteps !== undefined && hasWorkoutLogged ? ' · ' : ''}
-                  {hasWorkoutLogged ? `${totalWorkoutMinutes}m active` : ''}
-                </span>
-              ) : (
-                <span className="text-xs font-medium text-[#6B6B6B]">
-                  Not logged
-                </span>
-              )}
-            </div>
-          </div>
-          <ChevronRight className="w-4 h-4 text-[#6B6B6B]" />
-        </div>
-      </div>
-
-      {/* 6. Day Completion Action */}
-      <div className="pt-1">
-        <button
-          onClick={onEndDay}
-          className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white border border-[#EAEAE7] hover:border-[#0B8062] text-[#171717] hover:text-[#0B8062] font-semibold text-xs transition shadow-xs min-h-[44px] cursor-pointer"
-        >
-          <FileText className="w-4 h-4 text-[#0B8062]" />
-          <span>View Daily Summary &amp; Habits</span>
-        </button>
-      </div>
-
-      {/* 7. Scan Food Sheet / Modal */}
-      {showPhotoModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="scan-food-title"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4 animate-fade-in"
-        >
-          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-[#EAEAE7] p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-[#EAEAE7]">
-              <div>
-                <h4 id="scan-food-title" className="text-base font-semibold text-[#171717]">
-                  Scan Food with Camera
-                </h4>
-                <p className="text-xs text-[#6B6B6B] mt-0.5">
-                  Powered by multimodal nutrition analysis
-                </p>
+              <div className="flex items-center justify-between gap-1 w-full">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Footprints className="w-4 h-4 text-accent-text shrink-0 stroke-[2]" />
+                  <span className="text-xs sm:text-[13px] font-bold text-ink truncate">
+                    Activity
+                  </span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-ink-muted shrink-0" />
               </div>
-              <button
-                onClick={() => {
-                  setShowPhotoModal(false);
-                  setCompressionError(null);
-                }}
-                className="w-8 h-8 rounded-full bg-[#F5F5F3] flex items-center justify-center text-[#6B6B6B] hover:text-[#171717] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+
+              <div className="flex items-end justify-between gap-2 w-full">
+                <div className="min-w-0">
+                  {hasStepsLogged && loggedSteps !== undefined ? (
+                    <>
+                      <span className="text-base sm:text-lg font-extrabold text-ink tabular-nums block leading-tight">
+                        {loggedSteps.toLocaleString()}
+                      </span>
+                      <span className="text-[11px] text-ink-muted block mt-0.5 truncate">
+                        steps{hasWorkoutLogged ? ` · ${totalWorkoutMinutes}m` : ''}
+                      </span>
+                    </>
+                  ) : hasWorkoutLogged ? (
+                    <>
+                      <span className="text-base sm:text-lg font-extrabold text-ink tabular-nums block leading-tight">
+                        {totalWorkoutMinutes} min
+                      </span>
+                      <span className="text-[11px] text-ink-muted block mt-0.5 truncate">
+                        {dayWorkouts.length} session{dayWorkouts.length > 1 ? 's' : ''}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-sm font-bold text-ink block leading-tight">
+                        No logs yet
+                      </span>
+                      <span className="text-[11px] text-ink-muted block mt-0.5">
+                        Log walk or gym
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <ActivityBarsVisual ratio={activityRatio} className="shrink-0" />
+              </div>
+
+              <div className="text-[11px] font-medium text-accent-text flex items-center justify-between pt-1 border-t border-line/70 w-full">
+                <span>
+                  {hasStepsLogged || hasWorkoutLogged ? 'View sessions' : '+ Add workout'}
+                </span>
+                <span className="tabular-nums text-ink-muted">
+                  {Math.round(activityRatio * 100)}%
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN: Today's Meals Timeline + Healthy Tip Banner */}
+        <div className="lg:col-span-6 space-y-3.5">
+          {/* 6. Today's Meals Timeline Card */}
+          <section className="kio-card p-4 sm:p-5" aria-label="Today's meals">
+            <div className="flex items-center justify-between gap-2 mb-3.5">
+              <div className="flex items-center gap-2">
+                <Utensils className="w-4 h-4 text-accent-text stroke-[2.1]" />
+                <h2 className="font-serif-display text-[17px] sm:text-lg font-bold text-ink tracking-tight">
+                  Today&apos;s Meals
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {onOpenSavedMeals && (
+                  <button
+                    type="button"
+                    onClick={onOpenSavedMeals}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted hover:text-accent-text px-2 py-1 rounded-full bg-subtle transition cursor-pointer"
+                  >
+                    <Bookmark className="w-3 h-3" />
+                    <span>Saved</span>
+                  </button>
+                )}
+                {onOpenDiary && (
+                  <button
+                    type="button"
+                    onClick={onOpenDiary}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-accent-text hover:underline cursor-pointer"
+                  >
+                    <span>View All</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
-            {/* Meal Type Selector for Scan */}
-            <div>
-              <label className="block text-xs font-semibold text-[#171717] mb-1.5">
-                Target Meal:
-              </label>
-              <div className="grid grid-cols-4 gap-1.5 p-1 bg-[#F5F5F3] rounded-xl border border-[#EAEAE7]">
-                {(['breakfast', 'lunch', 'dinner', 'snack'] as MealType[]).map((t) => (
+            {orderedMeals.length === 0 ? (
+              <div className="rounded-2xl bg-subtle/80 border border-dashed border-line p-5 text-center space-y-2.5">
+                <img
+                  src={VISUAL_ASSETS.meals.breakfast}
+                  alt="Illustrative healthy breakfast bowl"
+                  loading="lazy"
+                  width={64}
+                  height={64}
+                  className="w-16 h-16 rounded-full object-cover mx-auto ring-4 ring-card shadow-xs"
+                />
+                <div>
+                  <p className="text-sm font-bold text-ink">No meals logged for this date</p>
+                  <p className="text-xs text-ink-muted mt-0.5 max-w-xs mx-auto">
+                    Snap a meal photo, speak in English or Nepali, or search 79 verified foods.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                  {(['breakfast', 'lunch', 'dinner', 'snack'] as MealType[]).map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => onOpenAddFood(type)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-card border border-line hover:border-accent text-xs font-semibold text-ink cursor-pointer transition"
+                    >
+                      <Plus className="w-3 h-3 text-accent-text" />
+                      <span className="capitalize">{type}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="relative space-y-2.5">
+                {/* Vertical botanical timeline spine */}
+                {orderedMeals.length > 1 && (
+                  <span
+                    className="absolute left-[7px] top-6 bottom-6 w-px bg-line pointer-events-none"
+                    aria-hidden="true"
+                  />
+                )}
+
+                {orderedMeals.map((meal) => {
+                  const hasRealPhoto = Boolean(meal.photoUrl);
+                  const thumbSrc = meal.photoUrl || getIllustrativeMealPhoto(meal.mealType, meal.title);
+                  const conf = getMealConfidenceStatus(meal);
+                  const summaryItems =
+                    meal.foodItems.map((i) => i.name).join(', ') || '1 serving';
+
+                  return (
+                    <div key={meal.id} className="relative flex items-center gap-2.5 pl-0.5">
+                      {/* Colored Timeline Dot */}
+                      <span
+                        className="relative z-10 w-3 h-3 rounded-full ring-4 ring-card shrink-0"
+                        style={{ backgroundColor: MEAL_DOT_COLOR[meal.mealType] }}
+                        aria-hidden="true"
+                      />
+
+                      {/* Meal Row Pill Card */}
+                      <div className="flex-1 min-w-0 flex items-center justify-between gap-2.5 rounded-2xl bg-subtle/80 hover:bg-subtle border border-line/70 px-3 py-2.5 transition group">
+                        <button
+                          type="button"
+                          onClick={() => onOpenMealDetails(meal)}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <div className="w-11 h-11 rounded-full shrink-0 overflow-hidden bg-card ring-2 ring-card shadow-xs">
+                            <img
+                              src={thumbSrc}
+                              alt={
+                                hasRealPhoto
+                                  ? `${meal.title} photo`
+                                  : `Illustrative ${MEAL_LABELS[meal.mealType].toLowerCase()} dish`
+                              }
+                              loading="lazy"
+                              width={44}
+                              height={44}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-xs sm:text-[13px] font-bold text-ink truncate group-hover:text-accent-text transition">
+                                {MEAL_LABELS[meal.mealType]}
+                              </span>
+                              {conf.label && (
+                                <span
+                                  className={`text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 border ${
+                                    conf.hasAmbiguous
+                                      ? 'bg-danger-soft text-danger-text border-line'
+                                      : 'bg-warn-soft text-warn-text border-warn-line'
+                                  }`}
+                                >
+                                  {conf.label}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-ink-muted truncate mt-0.5">
+                              {meal.title || summaryItems}
+                            </p>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <div className="text-right">
+                            <span className="text-xs sm:text-[13px] font-bold text-accent-text tabular-nums block">
+                              {formatKcal(meal.totalCalories)} cal
+                            </span>
+                            <span className="text-[10px] text-ink-muted tabular-nums block">
+                              P {formatGrams(meal.totalProtein)}g
+                            </span>
+                          </div>
+
+                          {onDeleteMeal && (
+                            <button
+                              type="button"
+                              onClick={() => setMealPendingDelete(meal)}
+                              aria-label={`Delete ${meal.title}`}
+                              className="p-1.5 rounded-lg text-ink-muted hover:text-danger-text hover:bg-danger-soft transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 stroke-[1.85]" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Quick Add Remaining Meal Slots */}
+            {orderedMeals.length > 0 && missingCoreMealTypes.length > 0 && (
+              <div className="mt-3.5 pt-3 border-t border-line/80 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-ink-muted mr-1">Add next:</span>
+                {missingCoreMealTypes.map((type) => (
                   <button
-                    key={t}
+                    key={type}
                     type="button"
-                    onClick={() => setSelectedMealTypeForScan(t)}
-                    className={`py-1.5 text-xs font-semibold rounded-lg capitalize transition cursor-pointer ${
-                      selectedMealTypeForScan === t
-                        ? 'bg-[#0B8062] text-white shadow-xs'
-                        : 'text-[#6B6B6B] hover:text-[#171717]'
-                    }`}
+                    onClick={() => onOpenAddFood(type)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-subtle hover:bg-accent-soft text-ink hover:text-accent-text text-[11px] font-semibold transition cursor-pointer capitalize"
                   >
-                    {t}
+                    <Plus className="w-3 h-3 text-accent-text" />
+                    <span>{type}</span>
                   </button>
                 ))}
               </div>
-            </div>
-
-            {/* Error Message */}
-            {compressionError && (
-              <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2 text-xs text-red-700">
-                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                <span>{compressionError}</span>
-              </div>
             )}
+          </section>
 
-            {/* Loading Indicator */}
-            {isCompressing && (
-              <div className="py-4 text-center space-y-2">
-                <RefreshCw className="w-6 h-6 animate-spin text-[#0B8062] mx-auto" />
-                <p className="text-xs font-medium text-[#6B6B6B]">
-                  Optimizing photograph for AI review...
+          {/* 7. Healthy Tip Pale-Sage Botanical Banner (links to Daily Report) */}
+          <button
+            type="button"
+            onClick={onEndDay}
+            className="w-full kio-tip-banner p-4 flex items-center justify-between gap-3 text-left cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            aria-label="Open Daily Health Summary and Healthy Tip"
+          >
+            <div className="flex items-start gap-2.5 flex-1 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-warn-soft border border-warn-line flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
+                <Lightbulb className="w-4 h-4 text-warn-text stroke-[2.2]" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-xs sm:text-[13px] font-bold text-ink block">
+                  Healthy Tip
+                </span>
+                <p className="text-[11.5px] sm:text-xs text-ink-muted leading-snug mt-0.5 line-clamp-2">
+                  {healthyTip}
                 </p>
               </div>
-            )}
+            </div>
 
-            {/* Actions: Take Photo / Gallery */}
-            {!isCompressing && (
-              <div className="space-y-2.5 pt-1">
-                <button
-                  onClick={() => cameraInputRef.current?.click()}
-                  className="w-full flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-xl bg-[#0B8062] hover:bg-[#096e54] text-white font-semibold text-sm transition shadow-xs min-h-[48px] cursor-pointer"
-                >
-                  <Camera className="w-5 h-5" />
-                  <span>Take Photo with Camera</span>
-                </button>
-
-                <button
-                  onClick={() => galleryInputRef.current?.click()}
-                  className="w-full flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-xl bg-white border border-[#EAEAE7] hover:border-[#0B8062] text-[#171717] font-semibold text-sm transition min-h-[48px] cursor-pointer"
-                >
-                  <ImageIcon className="w-5 h-5 text-[#6B6B6B]" />
-                  <span>Choose from Photo Library</span>
-                </button>
-
-                {/* Test Sample Option */}
-                <div className="pt-2 border-t border-[#EAEAE7]">
-                  <span className="text-[11px] font-semibold text-[#6B6B6B] uppercase tracking-wider block mb-2">
-                    Or try a sample photo:
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleLaunchSample('/src/assets/images/dal_bhat_thali_1791957181433.jpg')}
-                      className="p-2 rounded-xl border border-[#EAEAE7] hover:border-[#0B8062] bg-[#F5F5F3] text-left cursor-pointer transition group"
-                    >
-                      <img
-                        src="/src/assets/images/dal_bhat_thali_1791957181433.jpg"
-                        alt="Dal Bhat Sample"
-                        className="w-full h-18 object-cover rounded-lg mb-1.5"
-                      />
-                      <span className="text-xs font-semibold text-[#171717] group-hover:text-[#0B8062] block truncate">
-                        Dal Bhat Thali
-                      </span>
-                      <span className="text-[10px] text-[#6B6B6B] block">
-                        Rice, Dal, Tarkari
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleLaunchSample('/src/assets/images/breakfast_eggs_chiya_1791957182360.jpg')}
-                      className="p-2 rounded-xl border border-[#EAEAE7] hover:border-[#0B8062] bg-[#F5F5F3] text-left cursor-pointer transition group"
-                    >
-                      <img
-                        src="/src/assets/images/breakfast_eggs_chiya_1791957182360.jpg"
-                        alt="Morning Eggs Sample"
-                        className="w-full h-18 object-cover rounded-lg mb-1.5"
-                      />
-                      <span className="text-xs font-semibold text-[#171717] group-hover:text-[#0B8062] block truncate">
-                        Eggs &amp; Chiya
-                      </span>
-                      <span className="text-[10px] text-[#6B6B6B] block">
-                        Toast, Eggs &amp; Tea
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <img
+                src={VISUAL_ASSETS.banners.healthyTipVeggies}
+                alt="Fresh colorful broccoli, carrots, tomatoes, and leafy greens"
+                loading="lazy"
+                width={96}
+                height={62}
+                className="w-20 h-13 sm:w-24 sm:h-15 object-contain drop-shadow-xs"
+              />
+              <span className="w-8 h-8 rounded-full bg-card border border-line flex items-center justify-center text-ink-muted group-hover:text-accent-text group-hover:border-accent/40 transition shrink-0 shadow-2xs">
+                <ChevronRight className="w-4 h-4 stroke-[2.2]" />
+              </span>
+            </div>
+          </button>
         </div>
-      )}
+      </div>
+
+      {/* Native Accessible Delete Confirmation */}
+      <ConfirmDialog
+        isOpen={mealPendingDelete !== null}
+        title="Delete this meal?"
+        description={
+          mealPendingDelete
+            ? `Remove "${mealPendingDelete.title}" (${formatKcal(mealPendingDelete.totalCalories)} kcal) from your diary?`
+            : ''
+        }
+        confirmLabel="Delete Meal"
+        cancelLabel="Keep"
+        destructive
+        onConfirm={() => {
+          if (mealPendingDelete && onDeleteMeal) {
+            onDeleteMeal(mealPendingDelete.id);
+          }
+          setMealPendingDelete(null);
+        }}
+        onCancel={() => setMealPendingDelete(null)}
+      />
     </div>
   );
 };

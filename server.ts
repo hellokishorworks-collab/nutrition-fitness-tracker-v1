@@ -6,7 +6,9 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
+import { validateAndGroundAiItem } from './src/utils/nutritionCalculations';
 
+dotenv.config({ path: '.env.local' });
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -153,6 +155,10 @@ const foodAnalysisResponseSchema = {
             type: Type.STRING,
             description: 'Cooking method, oil, or sauce assumptions (e.g. Sautéed with approx 1 tsp mustard oil, Steamed without added fat).',
           },
+          estimatedOilTsp: {
+            type: Type.NUMBER,
+            description: 'Estimated teaspoons of added cooking oil or ghee included in this item (0 if steamed/raw/boiled).',
+          },
           micronutrients: {
             type: Type.OBJECT,
             properties: {
@@ -216,10 +222,12 @@ CRITICAL SCIENTIFIC ACCURACY RULES (REAL NUMBERS ONLY - NO ARBITRARY GUESSES):
      * Nepal Department of Food Technology and Quality Control (DFTQC) Food Composition Database.
    - Do NOT produce wild, arbitrary round numbers or loose assumptions.
 
-2. MATHEMATICAL CONSISTENCY (ATWATER SPECIFIC ENERGY FACTORS):
-   - For every food item, total calories MUST mathematically match the macronutrient components:
-     kcal = (Protein * 4) + (Carbohydrates * 4) + (Fat * 9) + (Fiber * 2)
+2. MATHEMATICAL CONSISTENCY (AVAILABLE-CARB ATWATER FACTORS):
+   - Total Carbohydrates (carbs) INCLUDES Dietary Fiber (fiber), matching USDA FDC & ICMR-NIN IFCT 2017.
+   - NEVER double-count fiber. For every food item, total calories MUST mathematically match:
+     kcal = (Protein * 4) + (max(0, Carbs - Fiber) * 4) + (Fat * 9) + (Fiber * 2)
      Any deviation greater than 3% is chemically invalid and must be corrected.
+   - Fiber must never exceed Total Carbohydrates, and (Protein + Carbs + Fat) must never exceed gramsEstimated.
 
 3. PHYSICAL PORTION MASS & VOLUME ESTIMATION:
    - Deconstruct composite plates into discrete items and realistic net gram weights:
@@ -263,25 +271,9 @@ export interface CreateApiAppOptions {
 }
 
 function sanitizeParsedItems(items: any[], idPrefix: string, source: 'ai_text' | 'ai_photo', defaultConfidence: 'high' | 'medium') {
-  return items.map((item: any, idx: number) => ({
-    id: `${idPrefix}_${Date.now().toString(36)}_${idx}`,
-    name: String(item.name || 'Estimated Food').slice(0, 120),
-    portionDescription: String(item.portionDescription || '1 standard portion').slice(0, 160),
-    quantity: typeof item.quantity === 'number' && Number.isFinite(item.quantity) && item.quantity > 0 ? item.quantity : 1,
-    unit: String(item.unit || 'portion').slice(0, 40),
-    gramsEstimated: nonNegativeRound(item.gramsEstimated, 100),
-    calories: nonNegativeRound(item.calories, 100),
-    protein: nonNegativeOneDecimal(item.protein, 0),
-    carbs: nonNegativeOneDecimal(item.carbs, 0),
-    fat: nonNegativeOneDecimal(item.fat, 0),
-    fiber: nonNegativeOneDecimal(item.fiber, 0),
-    confidence: ['high', 'medium', 'estimated'].includes(item.confidence) ? item.confidence : defaultConfidence,
-    source,
-    likelyIngredients: Array.isArray(item.likelyIngredients)
-      ? item.likelyIngredients.slice(0, 20).map((ing: unknown) => String(ing))
-      : [],
-    preparationAssumption: String(item.preparationAssumption || 'Customary home preparation assumed.').slice(0, 240),
-    micronutrients: item.micronutrients && typeof item.micronutrients === 'object' ? {
+  const allValidationNotes: string[] = [];
+  const groundedItems = items.map((item: any, idx: number) => {
+    const rawMicros = item.micronutrients && typeof item.micronutrients === 'object' ? {
       ironMg: typeof item.micronutrients.ironMg === 'number' && Number.isFinite(item.micronutrients.ironMg) ? Math.max(0, Math.round(item.micronutrients.ironMg * 10) / 10) : undefined,
       calciumMg: typeof item.micronutrients.calciumMg === 'number' && Number.isFinite(item.micronutrients.calciumMg) ? Math.max(0, Math.round(item.micronutrients.calciumMg)) : undefined,
       potassiumMg: typeof item.micronutrients.potassiumMg === 'number' && Number.isFinite(item.micronutrients.potassiumMg) ? Math.max(0, Math.round(item.micronutrients.potassiumMg)) : undefined,
@@ -291,14 +283,53 @@ function sanitizeParsedItems(items: any[], idPrefix: string, source: 'ai_text' |
       magnesiumMg: typeof item.micronutrients.magnesiumMg === 'number' && Number.isFinite(item.micronutrients.magnesiumMg) ? Math.max(0, Math.round(item.micronutrients.magnesiumMg)) : undefined,
       zincMg: typeof item.micronutrients.zincMg === 'number' && Number.isFinite(item.micronutrients.zincMg) ? Math.max(0, Math.round(item.micronutrients.zincMg * 10) / 10) : undefined,
       vitAIu: typeof item.micronutrients.vitAIu === 'number' && Number.isFinite(item.micronutrients.vitAIu) ? Math.max(0, Math.round(item.micronutrients.vitAIu)) : undefined,
-    } : undefined,
-    notes: item.preparationAssumption ? String(item.preparationAssumption).slice(0, 240) : undefined,
-  }));
+    } : undefined;
+
+    const { item: validated, validationNotes } = validateAndGroundAiItem({
+      id: `${idPrefix}_${Date.now().toString(36)}_${idx}`,
+      name: String(item.name || 'Estimated Food').slice(0, 120),
+      portionDescription: String(item.portionDescription || '1 standard portion').slice(0, 160),
+      quantity: typeof item.quantity === 'number' && Number.isFinite(item.quantity) && item.quantity > 0 ? item.quantity : 1,
+      unit: String(item.unit || 'portion').slice(0, 40),
+      gramsEstimated: nonNegativeRound(item.gramsEstimated, 100),
+      calories: nonNegativeRound(item.calories, 100),
+      protein: nonNegativeOneDecimal(item.protein, 0),
+      carbs: nonNegativeOneDecimal(item.carbs, 0),
+      fat: nonNegativeOneDecimal(item.fat, 0),
+      fiber: nonNegativeOneDecimal(item.fiber, 0),
+      confidence: ['high', 'medium', 'estimated'].includes(item.confidence) ? item.confidence : defaultConfidence,
+      source,
+      likelyIngredients: Array.isArray(item.likelyIngredients)
+        ? item.likelyIngredients.slice(0, 20).map((ing: unknown) => String(ing))
+        : [],
+      preparationAssumption: String(item.preparationAssumption || 'Customary home preparation assumed.').slice(0, 240),
+      estimatedOilTsp:
+        typeof item.estimatedOilTsp === 'number' && Number.isFinite(item.estimatedOilTsp)
+          ? Math.max(0, Math.round(item.estimatedOilTsp * 10) / 10)
+          : undefined,
+      micronutrients: rawMicros,
+    });
+
+    allValidationNotes.push(...validationNotes);
+    return validated;
+  });
+
+  return { items: groundedItems, validationNotes: allValidationNotes };
 }
 
 export function createApiApp(options: CreateApiAppOptions = {}) {
   const app = express();
-  const configuredApiKey = options.apiKey !== undefined ? options.apiKey : process.env.GEMINI_API_KEY;
+  const rawApiKey =
+    options.apiKey !== undefined
+      ? options.apiKey
+      : process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY;
+  const configuredApiKey =
+    rawApiKey &&
+    rawApiKey.trim() !== '' &&
+    rawApiKey.trim() !== 'MY_GEMINI_API_KEY' &&
+    rawApiKey.trim() !== 'your_gemini_api_key_here'
+      ? rawApiKey.trim()
+      : undefined;
   const ai: AiClientLike = options.aiClient || new GoogleGenAI({
     apiKey: configuredApiKey,
     httpOptions: {
@@ -513,7 +544,7 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
         ? ` Preferred spoken language hint: ${language}.`
         : '';
 
-      const modelsToTry = ['gemini-3.5-transcribe', 'gemini-3.8-flash'];
+      const modelsToTry = ['gemini-3.5-transcribe', 'gemini-3.8-flash', 'gemini-2.5-flash'];
       let transcriptText = '';
       let usedModel = '';
       let lastModelError: any = null;
@@ -607,9 +638,9 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
 ${safeMealType ? `Contextual Meal Type: ${safeMealType}` : ''}
 ${safeUserNotes ? `Additional user notes: "${safeUserNotes}"` : ''}
 
-Identify every distinct food item, calculate exact portions and weights in grams, calculate calories and macronutrients strictly obeying Atwater factors (kcal = 4*P + 4*C + 9*F + 2*Fib), identify likely ingredients, note cooking oil assumptions, and calculate verified micronutrients (Iron, Calcium, Potassium, Sodium, Vit C, Vit B12, Magnesium, Zinc, Vit A).`;
+Identify every distinct food item, calculate exact portions and weights in grams, calculate calories and macronutrients strictly obeying Available-Carb Atwater factors (kcal = 4*P + 4*max(0, C - Fib) + 9*F + 2*Fib where Total Carbs includes Fiber), identify likely ingredients, report estimatedOilTsp (teaspoons of oil/ghee assumed), and calculate verified micronutrients (Iron, Calcium, Potassium, Sodium, Vit C, Vit B12, Magnesium, Zinc, Vit A).`;
 
-      const modelsToTry = ['gemini-4-argon', 'gemini-3.8-flash'];
+      const modelsToTry = ['gemini-4-argon', 'gemini-3.8-flash', 'gemini-2.5-flash'];
       let jsonText = '';
       let usedModel = '';
       let lastModelError: any = null;
@@ -657,7 +688,8 @@ Identify every distinct food item, calculate exact portions and weights in grams
         return;
       }
 
-      const validatedItems = sanitizeParsedItems(parsedData.items, 'ai_text', 'ai_text', 'high');
+      const { items: validatedItems, validationNotes } = sanitizeParsedItems(parsedData.items, 'ai_text', 'ai_text', 'high');
+      const baseUncertainty = Array.isArray(parsedData.uncertaintyNotes) ? parsedData.uncertaintyNotes.map(String) : [];
 
       res.json({
         success: true,
@@ -668,7 +700,7 @@ Identify every distinct food item, calculate exact portions and weights in grams
         overallDescription: String(parsedData.overallDescription || '').slice(0, 400),
         items: validatedItems,
         oilAndSauceAssumptions: Array.isArray(parsedData.oilAndSauceAssumptions) ? parsedData.oilAndSauceAssumptions.map(String) : [],
-        uncertaintyNotes: Array.isArray(parsedData.uncertaintyNotes) ? parsedData.uncertaintyNotes.map(String) : [],
+        uncertaintyNotes: [...baseUncertainty, ...validationNotes],
         modelUsed: usedModel,
       });
     } catch (err: any) {
@@ -771,7 +803,9 @@ Identify every distinct food item, calculate exact portions and weights in grams
       // 5. Verify server-side API Key availability
       if (!configuredApiKey) {
         res.status(503).json({
-          error: 'Gemini API is not configured on the server. Please check GEMINI_API_KEY in the Secrets configuration.',
+          code: 'API_KEY_MISSING',
+          error:
+            'Live AI photo scanning requires a GEMINI_API_KEY in .env.local (or Secrets). You can still log manually or use the verified food database.',
         });
         return;
       }
@@ -779,11 +813,11 @@ Identify every distinct food item, calculate exact portions and weights in grams
       // 6. Build Multimodal Prompt for Gemini
       const safeUserNotes = typeof userNotes === 'string' ? userNotes.slice(0, 500) : '';
       const promptText = `Perform rigorous biochemical food composition analysis on this food photograph.
-Identify every distinct food item, estimate realistic portions and weights in grams based on plate geometry, calculate calories and macronutrients strictly obeying Atwater factors (kcal = 4*P + 4*C + 9*F + 2*Fib), identify likely ingredients, audit invisible cooking fats (mustard oil/ghee), and calculate verified micronutrients (Iron, Calcium, Potassium, Sodium, Vit C, Vit B12, Magnesium, Zinc, Vit A).
+Identify every distinct food item, estimate realistic portions and weights in grams based on plate geometry, calculate calories and macronutrients strictly obeying Available-Carb Atwater factors (kcal = 4*P + 4*max(0, C - Fib) + 9*F + 2*Fib where Total Carbs includes Fiber), identify likely ingredients, audit invisible cooking fats (report estimatedOilTsp per item), and calculate verified micronutrients (Iron, Calcium, Potassium, Sodium, Vit C, Vit B12, Magnesium, Zinc, Vit A).
 ${safeUserNotes ? `Additional user notes: "${safeUserNotes}"` : ''}`;
 
       // 7. Call Gemini with flagship gemini-4-argon first, falling back to gemini-3.8-flash
-      const modelsToTry = ['gemini-4-argon', 'gemini-3.8-flash'];
+      const modelsToTry = ['gemini-4-argon', 'gemini-3.8-flash', 'gemini-2.5-flash'];
       let jsonText = '';
       let usedModel = '';
       let lastModelError: any = null;
@@ -850,7 +884,10 @@ ${safeUserNotes ? `Additional user notes: "${safeUserNotes}"` : ''}`;
         return;
       }
 
-      const validatedItems = sanitizeParsedItems(parsedData.items, 'photo_item', 'ai_photo', 'medium');
+      const { items: validatedItems, validationNotes } = sanitizeParsedItems(parsedData.items, 'photo_item', 'ai_photo', 'medium');
+      const baseUncertainty = Array.isArray(parsedData.uncertaintyNotes) && parsedData.uncertaintyNotes.length > 0
+        ? parsedData.uncertaintyNotes.map(String)
+        : ['Photographs cannot detect invisible cooking oil, salt, or exact dish depth. Please adjust portions as needed.'];
 
       res.json({
         success: true,
@@ -861,9 +898,7 @@ ${safeUserNotes ? `Additional user notes: "${safeUserNotes}"` : ''}`;
         overallDescription: String(parsedData.overallDescription || '').slice(0, 400),
         items: validatedItems,
         oilAndSauceAssumptions: Array.isArray(parsedData.oilAndSauceAssumptions) ? parsedData.oilAndSauceAssumptions.map(String) : [],
-        uncertaintyNotes: Array.isArray(parsedData.uncertaintyNotes) ? parsedData.uncertaintyNotes.map(String) : [
-          'Photographs cannot detect invisible cooking oil, salt, or exact dish depth. Please adjust portions as needed.',
-        ],
+        uncertaintyNotes: [...baseUncertainty, ...validationNotes],
         modelUsed: usedModel,
       });
     } catch (err: any) {
