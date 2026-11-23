@@ -82,18 +82,17 @@ export const BmiCalculator: React.FC<BmiCalculatorProps> = ({
     setWeightKg(lbsToKg(val));
   };
 
-  // Current BMI
-  const currentBmi = calculateBmi(heightCm, weightKg);
+  // Current BMI (weightKg first, heightCm second)
+  const currentBmi = calculateBmi(weightKg, heightCm);
   const classification = currentBmi ? getBmiClassification(currentBmi, standard) : null;
   const healthyRange = heightCm ? getHealthyWeightRange(heightCm) : null;
   const gaugePercent = currentBmi ? getBmiGaugePercentage(currentBmi) : 50;
 
-  // Handle Save
+  // Handle Save (avoid duplicate weight log when onSaveToProfile already persists weight)
   const handleSave = () => {
     if (onSaveToProfile) {
       onSaveToProfile(weightKg, heightCm);
-    }
-    if (onLogWeightEntry) {
+    } else if (onLogWeightEntry) {
       onLogWeightEntry(weightKg);
     }
     setSavedSuccess(true);

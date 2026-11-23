@@ -69,13 +69,27 @@ export function calculateMealTotals(items: FoodItem[]): {
     }
   }
 
+  const roundedMicronutrients: Micronutrients = {
+    ironMg: Math.round((micronutrients.ironMg || 0) * 10) / 10,
+    calciumMg: Math.round(micronutrients.calciumMg || 0),
+    potassiumMg: Math.round(micronutrients.potassiumMg || 0),
+    magnesiumMg: Math.round(micronutrients.magnesiumMg || 0),
+    sodiumMg: Math.round(micronutrients.sodiumMg || 0),
+    zincMg: Math.round((micronutrients.zincMg || 0) * 10) / 10,
+    vitAIu: Math.round(micronutrients.vitAIu || 0),
+    vitCMg: Math.round(micronutrients.vitCMg || 0),
+    vitDIu: Math.round(micronutrients.vitDIu || 0),
+    vitB12Mcg: Math.round((micronutrients.vitB12Mcg || 0) * 10) / 10,
+    folateMcg: Math.round(micronutrients.folateMcg || 0),
+  };
+
   return {
     calories: Math.round(calories),
     protein: Math.round(protein * 10) / 10,
     carbs: Math.round(carbs * 10) / 10,
     fat: Math.round(fat * 10) / 10,
     fiber: Math.round(fiber * 10) / 10,
-    micronutrients,
+    micronutrients: roundedMicronutrients,
   };
 }
 

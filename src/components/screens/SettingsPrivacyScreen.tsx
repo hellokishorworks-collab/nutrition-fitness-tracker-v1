@@ -44,10 +44,15 @@ interface ServiceUsageResponse {
   rateLimit: {
     maxRequests: number;
     windowMinutes: number;
+    usedInWindow?: number;
     remaining: number;
   };
-  clientMaxDimensionPx: number;
-  jpegQuality: number;
+  clientMaxDimensionPx?: number;
+  jpegQuality?: number;
+  costControls?: {
+    aiModel?: string;
+    maxUploadBytes?: number;
+  };
 }
 
 export const SettingsPrivacyScreen: React.FC<SettingsPrivacyScreenProps> = ({
@@ -83,11 +88,21 @@ export const SettingsPrivacyScreen: React.FC<SettingsPrivacyScreenProps> = ({
   const [usageInfo, setUsageInfo] = useState<ServiceUsageResponse | null>(null);
   const [isLoadingUsage, setIsLoadingUsage] = useState(false);
 
+  // Sync local form state when targets prop updates from Firestore
+  useEffect(() => {
+    setCalories(String(targets.dailyCalories || 2200));
+    setProtein(String(targets.proteinGrams || 120));
+    setCarbs(String(targets.carbsGrams || 250));
+    setFat(String(targets.fatGrams || 65));
+    setFiber(String(targets.fiberGrams || 30));
+    setWater(String(targets.waterMl || 3000));
+  }, [targets]);
+
   // Fetch Usage Quota Info
   const fetchServiceUsage = async () => {
     setIsLoadingUsage(true);
     try {
-      const res = await fetch('/api/usage');
+      const res = await fetch('/api/service-usage');
       if (res.ok) {
         const data = await res.json();
         setUsageInfo(data);
@@ -114,10 +129,11 @@ export const SettingsPrivacyScreen: React.FC<SettingsPrivacyScreenProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showDeleteModal]);
 
-  // Handle Target Update
+  // Handle Target Update (preserve dailySteps, activeMinutes, goalWeightKg)
   const handleSaveTargets = (e: React.FormEvent) => {
     e.preventDefault();
     const updated: UserTargets = {
+      ...targets,
       dailyCalories: Number(calories) || 2200,
       proteinGrams: Number(protein) || 120,
       carbsGrams: Number(carbs) || 250,

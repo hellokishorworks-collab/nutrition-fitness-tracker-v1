@@ -17,6 +17,24 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
  * Service to manage real persistent Firestore data scoped strictly by authenticated userId.
  */
 
+export const FIRESTORE_SAFE_BATCH_LIMIT = 450;
+
+export function chunkArray<T>(items: T[], chunkSize: number = FIRESTORE_SAFE_BATCH_LIMIT): T[][] {
+  const safeSize = Math.max(1, Math.floor(chunkSize));
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += safeSize) {
+    chunks.push(items.slice(i, i + safeSize));
+  }
+  return chunks;
+}
+
+function logSnapshotError(error: Error, path: string, onError?: (err: Error) => void) {
+  console.error(`Firestore snapshot error at ${path}:`, error.message);
+  if (onError) {
+    onError(error);
+  }
+}
+
 /**
  * Recursively sanitizes any payload destined for Firestore by stripping keys with undefined values.
  * Firestore throws an invalid-argument error if any property (including nested) is undefined.
@@ -117,8 +135,7 @@ export function subscribeFoodLogs(
       onUpdate(items);
     },
     (error) => {
-      if (onError) onError(error);
-      handleFirestoreError(error, OperationType.LIST, path);
+      logSnapshotError(error, path, onError);
     }
   );
 }
@@ -172,8 +189,7 @@ export function subscribeWaterLogs(
       onUpdate(items);
     },
     (error) => {
-      if (onError) onError(error);
-      handleFirestoreError(error, OperationType.LIST, path);
+      logSnapshotError(error, path, onError);
     }
   );
 }
@@ -229,8 +245,7 @@ export function subscribeActivityLogs(
       onUpdate(items);
     },
     (error) => {
-      if (onError) onError(error);
-      handleFirestoreError(error, OperationType.LIST, path);
+      logSnapshotError(error, path, onError);
     }
   );
 }
@@ -285,8 +300,7 @@ export function subscribeSavedMeals(
       onUpdate(items);
     },
     (error) => {
-      if (onError) onError(error);
-      handleFirestoreError(error, OperationType.LIST, path);
+      logSnapshotError(error, path, onError);
     }
   );
 }
@@ -312,6 +326,28 @@ export async function deleteSavedMealFromFirestore(userId: string, templateId: s
   }
 }
 
+export async function updateSavedMealUsageInFirestore(
+  userId: string,
+  template: SavedMealTemplate,
+  lastUsedAt: string
+): Promise<void> {
+  const path = `users/${userId}/saved_meals/${template.id}`;
+  try {
+    await setDoc(
+      doc(db, 'users', userId, 'saved_meals', template.id),
+      cleanForFirestore({
+        ...template,
+        userId,
+        frequencyUsed: (template.frequencyUsed || 0) + 1,
+        lastUsedAt,
+      }),
+      { merge: true }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 // Weight Logs Real-Time Subscription
 export function subscribeWeightLogs(
   userId: string,
@@ -330,8 +366,7 @@ export function subscribeWeightLogs(
       onUpdate(items);
     },
     (error) => {
-      if (onError) onError(error);
-      handleFirestoreError(error, OperationType.LIST, path);
+      logSnapshotError(error, path, onError);
     }
   );
 }
@@ -371,15 +406,18 @@ export async function deleteWeightLogFromFirestore(userId: string, logId: string
   }
 }
 
-// Safe Account Purge
+// Safe Account Purge (chunks deletes to respect Firestore 500-op batch limit)
 export async function purgeAllUserDataFromFirestore(userId: string): Promise<void> {
   try {
     const subcollections = ['food_logs', 'water_logs', 'activity_logs', 'saved_meals', 'weight_logs', 'daily_summaries'];
     for (const sub of subcollections) {
       const snap = await getDocs(collection(db, 'users', userId, sub));
-      const batch = writeBatch(db);
-      snap.forEach((docSnap) => batch.delete(docSnap.ref));
-      await batch.commit();
+      const docRefs = snap.docs.map((docSnap) => docSnap.ref);
+      for (const batchRefs of chunkArray(docRefs, FIRESTORE_SAFE_BATCH_LIMIT)) {
+        const batch = writeBatch(db);
+        batchRefs.forEach((ref) => batch.delete(ref));
+        await batch.commit();
+      }
     }
     await deleteDoc(doc(db, 'users', userId, 'profile', 'info'));
     await deleteDoc(doc(db, 'users', userId, 'targets', 'current'));

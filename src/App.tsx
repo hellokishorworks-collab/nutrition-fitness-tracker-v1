@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth, loginWithGoogle, logoutUser, testFirestoreConnection } from './firebase';
 import {
@@ -26,6 +26,7 @@ import {
   subscribeSavedMeals,
   addSavedMealToFirestore,
   deleteSavedMealFromFirestore,
+  updateSavedMealUsageInFirestore,
   subscribeWeightLogs,
   addWeightLogToFirestore,
   purgeAllUserDataFromFirestore,
@@ -70,7 +71,7 @@ import {
 } from './types';
 
 import { getTodayDateString, NEPAL_TIMEZONE } from './utils/nepalTime';
-import { calculateBmi } from './utils/bmiCalculations';
+import { calculateBmi, kgToLbs } from './utils/bmiCalculations';
 import { Droplets, Dumbbell, Sparkles, AlertCircle, CloudCheck, CloudOff } from 'lucide-react';
 
 export default function App() {
@@ -91,7 +92,12 @@ export default function App() {
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
+  const isDemoModeRef = useRef<boolean>(false);
   const [firestoreError, setFirestoreError] = useState<string | null>(null);
+
+  useEffect(() => {
+    isDemoModeRef.current = isDemoMode;
+  }, [isDemoMode]);
 
   // Core Data State
   const [profile, setProfile] = useState<UserProfile>(DEMO_USER_PROFILE);
@@ -100,7 +106,7 @@ export default function App() {
   const [waterLogs, setWaterLogs] = useState<WaterLog[]>([]);
   const [workouts, setWorkouts] = useState<WorkoutEntry[]>([]);
   const [savedMeals, setSavedMeals] = useState<SavedMealTemplate[]>([]);
-  const [weightLogs, setWeightLogs] = useState<WeightLog[]>(DEMO_WEIGHT_LOGS);
+  const [weightLogs, setWeightLogs] = useState<WeightLog[]>([]);
 
   // Network Online / Offline Detection
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
@@ -194,18 +200,18 @@ export default function App() {
       } else {
         // User is signed out
         setCurrentUser(null);
-        if (!isDemoMode) {
+        if (!isDemoModeRef.current) {
           setMeals([]);
           setWaterLogs([]);
           setWorkouts([]);
           setSavedMeals([]);
-          setWeightLogs(DEMO_WEIGHT_LOGS);
+          setWeightLogs([]);
         }
       }
     });
 
     return () => unsubscribeAuth();
-  }, [isDemoMode]);
+  }, []);
 
   // 3. Real-time Subscriptions for Authenticated User
   useEffect(() => {
@@ -245,11 +251,11 @@ export default function App() {
     );
     unsubs.push(unsubSaved);
 
-    // Weight logs listener
+    // Weight logs listener (never inject fake demo logs for real authenticated users)
     const unsubWeight = subscribeWeightLogs(
       currentUser.uid,
-      (liveWeights) => setWeightLogs(liveWeights.length > 0 ? liveWeights : DEMO_WEIGHT_LOGS),
-      (err) => console.error('Weight sync listener error:', err)
+      (liveWeights) => setWeightLogs(liveWeights),
+      (err) => setFirestoreError(err.message)
     );
     unsubs.push(unsubWeight);
 
@@ -403,13 +409,14 @@ export default function App() {
     if (currentUser) {
       try {
         await addFoodLogToFirestore(currentUser.uid, newMeal);
+        await updateSavedMealUsageInFirestore(currentUser.uid, template, selectedDate);
         showToast(`Logged "${template.title}" to ${selectedDate}`);
       } catch (err) {
         setFirestoreError('Failed to log saved meal.');
       }
     } else {
       setMeals([newMeal, ...meals]);
-      setSavedMeals(savedMeals.map((t) => (t.id === template.id ? { ...t, frequencyUsed: t.frequencyUsed + 1 } : t)));
+      setSavedMeals(savedMeals.map((t) => (t.id === template.id ? { ...t, frequencyUsed: t.frequencyUsed + 1, lastUsedAt: selectedDate } : t)));
       showToast(`Logged "${template.title}" to ${selectedDate}`);
     }
     setCurrentTab('today');
@@ -559,18 +566,27 @@ export default function App() {
   };
 
   // Weight & Profile Metric Handlers
-  const handleQuickLogWeight = async (weightKg: number, dateStr?: string) => {
-    const date = dateStr || getTodayDateString(NEPAL_TIMEZONE);
-    const calculatedBmi = profile?.heightCm ? calculateBmi(weightKg, profile.heightCm) : undefined;
+  const handleQuickLogWeight = async (
+    weightKg: number,
+    dateStr?: string,
+    profileOverride?: UserProfile
+  ) => {
+    const activeProfile = profileOverride || profile;
+    const date = dateStr || getTodayDateString(activeProfile.timezone || NEPAL_TIMEZONE);
+    const calculatedBmi = activeProfile?.heightCm ? calculateBmi(weightKg, activeProfile.heightCm) : undefined;
+    const existingForDate = weightLogs.find((l) => l.date === date);
+    const isImperial = activeProfile.units === 'imperial';
+
     const newLog: WeightLog = {
-      id: `wl_${Date.now()}`,
-      userId: currentUser?.uid || 'guest_user',
+      id: existingForDate?.id || `wl_${date.replace(/-/g, '')}_${Date.now().toString(36)}`,
+      userId: currentUser?.uid || activeProfile.uid || 'guest_user',
       date,
       weightKg,
-      weightReported: weightKg,
-      weightUnit: profile.units === 'imperial' ? 'lbs' : 'kg',
+      weightReported: isImperial ? kgToLbs(weightKg) : weightKg,
+      weightUnit: isImperial ? 'lbs' : 'kg',
       bmi: calculatedBmi || undefined,
-      createdAt: new Date().toISOString(),
+      createdAt: existingForDate?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
 
     if (currentUser) {
@@ -578,22 +594,23 @@ export default function App() {
         await addWeightLogToFirestore(currentUser.uid, newLog);
       } catch (err) {
         console.error('Failed to write weight log to Firestore:', err);
+        setFirestoreError('Failed to save weight log to Firestore.');
       }
+    } else {
+      setWeightLogs((prev) => {
+        const idx = prev.findIndex((l) => l.date === date);
+        if (idx >= 0) {
+          const copy = [...prev];
+          copy[idx] = newLog;
+          return copy;
+        }
+        return [...prev, newLog].sort((a, b) => b.date.localeCompare(a.date));
+      });
     }
 
-    setWeightLogs((prev) => {
-      const idx = prev.findIndex((l) => l.date === date);
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = newLog;
-        return copy;
-      }
-      return [...prev, newLog].sort((a, b) => a.date.localeCompare(b.date));
-    });
-
-    // Also update profile weight
+    // Update profile weight without losing any override fields (such as heightCm)
     const updatedProfile: UserProfile = {
-      ...profile,
+      ...activeProfile,
       weightKg,
       updatedAt: new Date().toISOString(),
     };
@@ -603,6 +620,7 @@ export default function App() {
         await saveUserProfile(currentUser.uid, updatedProfile);
       } catch (err) {
         console.error('Failed to sync updated profile weight:', err);
+        setFirestoreError('Failed to sync updated profile weight.');
       }
     }
 
@@ -616,15 +634,7 @@ export default function App() {
       heightCm,
       updatedAt: new Date().toISOString(),
     };
-    setProfile(updatedProfile);
-    if (currentUser) {
-      try {
-        await saveUserProfile(currentUser.uid, updatedProfile);
-      } catch (err) {
-        console.error('Failed to save profile metrics:', err);
-      }
-    }
-    await handleQuickLogWeight(weightKg);
+    await handleQuickLogWeight(weightKg, undefined, updatedProfile);
   };
 
   const handleUpdateGoalWeight = async (goalWeightKg: number) => {
@@ -641,6 +651,11 @@ export default function App() {
     if (currentUser) {
       try {
         await purgeAllUserDataFromFirestore(currentUser.uid);
+        setMeals([]);
+        setWaterLogs([]);
+        setWorkouts([]);
+        setSavedMeals([]);
+        setWeightLogs([]);
         showToast('All Firestore account documents purged.');
       } catch (err) {
         setFirestoreError('Failed to purge Firestore data.');

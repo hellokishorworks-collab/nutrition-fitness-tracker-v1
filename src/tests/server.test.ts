@@ -1,0 +1,215 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import type { Server } from 'http';
+import {
+  createApiApp,
+  resolveAllowedSampleImage,
+  type AiClientLike,
+} from '../../server';
+
+let activeServer: Server | null = null;
+
+async function startTestServer(options: Parameters<typeof createApiApp>[0] = {}): Promise<string> {
+  const app = createApiApp(options);
+  return new Promise((resolve) => {
+    const server = app.listen(0, '127.0.0.1', () => {
+      activeServer = server;
+      const addr = server.address();
+      if (addr && typeof addr === 'object') {
+        resolve(`http://127.0.0.1:${addr.port}`);
+      }
+    });
+  });
+}
+
+afterEach(async () => {
+  if (activeServer) {
+    await new Promise<void>((resolve) => activeServer!.close(() => resolve()));
+    activeServer = null;
+  }
+});
+
+describe('resolveAllowedSampleImage (path traversal guard)', () => {
+  it('allows only explicitly allowlisted built-in sample image paths', () => {
+    expect(resolveAllowedSampleImage('/src/assets/images/dal_bhat_thali_1791957181433.jpg')).toBeTruthy();
+    expect(resolveAllowedSampleImage('src/assets/images/breakfast_eggs_chiya_1791957182360.jpg')).toBeTruthy();
+  });
+
+  it('rejects path traversal attempts and unlisted files', () => {
+    expect(resolveAllowedSampleImage('/src/assets/images/../../../.env')).toBeNull();
+    expect(resolveAllowedSampleImage('/src/assets/images/../../package.json')).toBeNull();
+    expect(resolveAllowedSampleImage('/src/assets/images/nested/file.jpg')).toBeNull();
+    expect(resolveAllowedSampleImage('/src/assets/images/unknown.jpg')).toBeNull();
+    expect(resolveAllowedSampleImage('/etc/passwd')).toBeNull();
+    expect(resolveAllowedSampleImage('src/assets/images/dal_bhat_thali_1791957181433.jpg\0.png')).toBeNull();
+  });
+});
+
+describe('Express API routes', () => {
+  it('serves /api/health and /api/service-usage with security headers', async () => {
+    const baseUrl = await startTestServer({ apiKey: 'test-key', maxRequestsPerWindow: 20 });
+
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(healthRes.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    const healthJson = await healthRes.json();
+    expect(healthJson).toMatchObject({ status: 'ok', hasApiKey: true });
+
+    const usageRes = await fetch(`${baseUrl}/api/service-usage`);
+    expect(usageRes.status).toBe(200);
+    const usageJson = await usageRes.json();
+    expect(usageJson.rateLimit).toMatchObject({ maxRequests: 20, remaining: 20 });
+    expect(usageJson.privacy.dataRetentionPolicy).toBe('zero-storage-ephemeral');
+  });
+
+  it('blocks cross-origin POST requests with HTTP 403', async () => {
+    const baseUrl = await startTestServer({ apiKey: 'test-key' });
+    const res = await fetch(`${baseUrl}/api/calculate-nutrition-ai`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://evil.example.com',
+      },
+      body: JSON.stringify({ text: '2 rotis' }),
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it('rejects path traversal and unsupported MIME types on /api/analyze-food-photo', async () => {
+    const mockAi: AiClientLike = {
+      models: {
+        generateContent: async () => ({ text: '{}' }),
+      },
+    };
+    const baseUrl = await startTestServer({ apiKey: 'test-key', aiClient: mockAi });
+
+    const traversalRes = await fetch(`${baseUrl}/api/analyze-food-photo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: '/src/assets/images/../../../package.json' }),
+    });
+    expect(traversalRes.status).toBe(400);
+
+    const badMimeRes = await fetch(`${baseUrl}/api/analyze-food-photo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' }),
+    });
+    expect(badMimeRes.status).toBe(400);
+  });
+
+  it('reports actual fallback modelUsed and clamps negative AI macros to 0', async () => {
+    let callCount = 0;
+    const mockAi: AiClientLike = {
+      models: {
+        generateContent: async ({ model }) => {
+          callCount++;
+          if (model === 'gemini-4-argon') {
+            throw new Error('primary model temporarily unavailable');
+          }
+          return {
+            text: JSON.stringify({
+              mealTitle: 'Dal Bhat Plate',
+              suggestedMealType: 'lunch',
+              overallDescription: 'Steamed rice and yellow dal',
+              items: [
+                {
+                  name: 'White Rice',
+                  portionDescription: '1 bowl',
+                  quantity: 1,
+                  unit: 'bowl',
+                  gramsEstimated: 150,
+                  calories: 195,
+                  protein: 4.1,
+                  carbs: 43,
+                  fat: -2, // negative value must be clamped to 0
+                  fiber: 0.6,
+                  confidence: 'high',
+                  preparationAssumption: 'Steamed plain',
+                },
+              ],
+              oilAndSauceAssumptions: [],
+              uncertaintyNotes: [],
+            }),
+          };
+        },
+      },
+    };
+
+    const baseUrl = await startTestServer({ apiKey: 'test-key', aiClient: mockAi });
+    const res = await fetch(`${baseUrl}/api/analyze-food-photo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==' }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(callCount).toBe(2);
+    const body = await res.json();
+    expect(body.modelUsed).toBe('gemini-3.8-flash');
+    expect(body.items[0].fat).toBe(0);
+  });
+
+  it('validates audio MIME types and enforces rate limits across AI routes', async () => {
+    const mockAi: AiClientLike = {
+      models: {
+        generateContent: async () => ({ text: 'two rotis and dal' }),
+      },
+    };
+    const baseUrl = await startTestServer({
+      apiKey: 'test-key',
+      aiClient: mockAi,
+      maxRequestsPerWindow: 2,
+    });
+
+    const badAudio = await fetch(`${baseUrl}/api/transcribe-voice`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audio: 'data:text/plain;base64,SGVsbG8=' }),
+    });
+    expect(badAudio.status).toBe(400);
+
+    const okAudio = await fetch(`${baseUrl}/api/transcribe-voice`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        audio: 'data:audio/webm;codecs=opus;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwH/////////',
+      }),
+    });
+    expect(okAudio.status).toBe(200);
+    const okJson = await okAudio.json();
+    expect(okJson.text).toBe('two rotis and dal');
+    expect(okJson.modelUsed).toBe('gemini-3.5-transcribe');
+
+    // 3rd request from same IP should hit rate limit (even with spoofed X-Forwarded-For)
+    const rateLimited = await fetch(`${baseUrl}/api/transcribe-voice`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '203.0.113.99',
+      },
+      body: JSON.stringify({ audio: 'data:audio/webm;base64,GkXf' }),
+    });
+    expect(rateLimited.status).toBe(429);
+  });
+
+  it('returns HTTP 504 when AI call exceeds timeout', async () => {
+    const slowAi: AiClientLike = {
+      models: {
+        generateContent: () => new Promise(() => {}), // never resolves
+      },
+    };
+    const baseUrl = await startTestServer({
+      apiKey: 'test-key',
+      aiClient: slowAi,
+      textTimeoutMs: 40,
+    });
+
+    const res = await fetch(`${baseUrl}/api/calculate-nutrition-ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Dal bhat tarkari' }),
+    });
+    expect(res.status).toBe(504);
+  });
+});

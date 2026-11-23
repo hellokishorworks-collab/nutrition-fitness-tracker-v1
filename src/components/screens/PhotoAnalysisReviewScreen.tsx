@@ -125,8 +125,8 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
 
   const liveTotals = {
     ...baseTotals,
-    calories: baseTotals.calories + addedOilCalories,
-    fat: Math.round((baseTotals.fat + addedOilFat) * 10) / 10,
+    calories: Math.max(0, baseTotals.calories + addedOilCalories),
+    fat: Math.max(0, Math.round((baseTotals.fat + addedOilFat) * 10) / 10),
   };
 
   // Habit balance score estimation (1-10 based on macro distribution & fiber presence)
@@ -246,7 +246,7 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
       totalFat: liveTotals.fat,
       totalFiber: liveTotals.fiber,
       micronutrientsSummary: liveTotals.micronutrients,
-      photoUrl: photoSrc,
+      // Zero-Image-Retention policy: never persist raw base64 photo payloads to Firestore
       ...(finalUncertaintyNotes.length > 0 ? { uncertaintyNotes: finalUncertaintyNotes } : {}),
       assumptionsRequiringConfirmation: oilAssumptions,
       notes: overallDesc,

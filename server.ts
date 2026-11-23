@@ -1,5 +1,5 @@
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
@@ -12,17 +12,73 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Initialize Gemini client with User-Agent header for AI Studio Build
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
+// Explicit allowlist for built-in sample meal photos (prevents path traversal)
+export const SAMPLE_IMAGE_ALLOWLIST: Readonly<Record<string, string>> = Object.freeze({
+  'dal_bhat_thali_1791957181433.jpg': path.resolve(__dirname, 'src/assets/images/dal_bhat_thali_1791957181433.jpg'),
+  'breakfast_eggs_chiya_1791957182360.jpg': path.resolve(__dirname, 'src/assets/images/breakfast_eggs_chiya_1791957182360.jpg'),
 });
 
-// JSON Schema for structured food photo analysis
+export function resolveAllowedSampleImage(imageRef: string): string | null {
+  if (!imageRef || imageRef.includes('\0') || imageRef.includes('..') || imageRef.includes('\\')) {
+    return null;
+  }
+  const normalized = imageRef.startsWith('/') ? imageRef.slice(1) : imageRef;
+  if (!normalized.startsWith('src/assets/images/')) {
+    return null;
+  }
+  const fileName = normalized.slice('src/assets/images/'.length);
+  if (!fileName || fileName.includes('/')) {
+    return null;
+  }
+  return SAMPLE_IMAGE_ALLOWLIST[fileName] ?? null;
+}
+
+export const ALLOWED_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
+
+export const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/ogg',
+  'audio/aac',
+  'audio/m4a',
+  'audio/x-m4a',
+  'audio/flac',
+]);
+
+export const MAX_IMAGE_BASE64_LENGTH = 25 * 1024 * 1024; // ~18MB binary
+export const MAX_AUDIO_BASE64_LENGTH = 12 * 1024 * 1024; // ~9MB binary
+export const MAX_MEAL_TEXT_LENGTH = 2000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = setTimeout(() => reject(new Error('REQUEST_TIMEOUT')), timeoutMs);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timerId !== undefined) clearTimeout(timerId);
+  });
+}
+
+function nonNegativeRound(val: unknown, fallback: number): number {
+  return typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.round(val)) : fallback;
+}
+
+function nonNegativeOneDecimal(val: unknown, fallback: number): number {
+  return typeof val === 'number' && Number.isFinite(val)
+    ? Math.max(0, Math.round(val * 10) / 10)
+    : fallback;
+}
+
+// JSON Schema for structured food photo & text analysis
 const foodAnalysisResponseSchema = {
   type: Type.OBJECT,
   properties: {
@@ -149,86 +205,8 @@ const foodAnalysisResponseSchema = {
   ],
 };
 
-async function startServer() {
-  const app = express();
-  const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
-  const isProduction = process.env.NODE_ENV === 'production';
-
-  // In-memory rate limiting and cost controls (Max 20 AI analyses per 15-minute rolling window per client)
-  interface RateLimitRecord {
-    timestamps: number[];
-  }
-  const rateLimitMap = new Map<string, RateLimitRecord>();
-  const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-  const MAX_REQUESTS_PER_WINDOW = 20;
-
-  function checkRateLimit(ip: string): { allowed: boolean; remaining: number; resetMs: number } {
-    const now = Date.now();
-    let record = rateLimitMap.get(ip);
-    if (!record) {
-      record = { timestamps: [] };
-      rateLimitMap.set(ip, record);
-    }
-    record.timestamps = record.timestamps.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
-    if (record.timestamps.length >= MAX_REQUESTS_PER_WINDOW) {
-      const oldest = record.timestamps[0];
-      const resetMs = RATE_LIMIT_WINDOW_MS - (now - oldest);
-      return { allowed: false, remaining: 0, resetMs };
-    }
-    record.timestamps.push(now);
-    return {
-      allowed: true,
-      remaining: MAX_REQUESTS_PER_WINDOW - record.timestamps.length,
-      resetMs: RATE_LIMIT_WINDOW_MS,
-    };
-  }
-
-  // Body parser with 30MB limit (accommodates high-res photos and audio clips)
-  app.use(express.json({ limit: '30mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '30mb' }));
-
-  // Health check endpoint
-  app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({
-      status: 'ok',
-      service: 'Kio Health Food AI Engine',
-      hasApiKey: !!process.env.GEMINI_API_KEY,
-    });
-  });
-
-  // Service Usage and Privacy Monitoring Endpoint
-  app.get('/api/service-usage', (req: Request, res: Response) => {
-    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '127.0.0.1';
-    const now = Date.now();
-    const record = rateLimitMap.get(clientIp);
-    const activeTimestamps = record ? record.timestamps.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS) : [];
-    const remaining = Math.max(0, MAX_REQUESTS_PER_WINDOW - activeTimestamps.length);
-
-    res.json({
-      rateLimit: {
-        maxRequests: MAX_REQUESTS_PER_WINDOW,
-        windowMinutes: 15,
-        usedInWindow: activeTimestamps.length,
-        remaining,
-      },
-      privacy: {
-        dataRetentionPolicy: 'zero-storage-ephemeral',
-        photoStoredOnDisk: false,
-        photoStoredInCloudBucket: false,
-        retentionDurationSeconds: 0,
-        geminiDataSent: ['image/jpeg base64', 'optional user text notes'],
-      },
-      costControls: {
-        clientCompressionRecommended: true,
-        maxUploadBytes: 4 * 1024 * 1024,
-        aiModel: 'gemini-4-argon (Flagship Scientific Model)',
-        freeFallbackAvailable: 'Manual text/search logging incurs zero AI quota',
-      },
-    });
-  });
-
-  // Scientific Nutrition System Instruction strictly enforcing USDA / ICMR-NIN IFCT standards & Atwater factors
-  const SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION = `You are a scientific nutritional biochemist and senior clinical dietitian specializing in precise food composition analysis across South Asian and global home-cooked cuisine (including Nepali dishes: Dal Bhat Tarkari, Roti, Chicken/Mutton Curry, Momo, Kwati, Chiura, Bhatmas, Saag, Chana, Rajma, Soya Chunks, Sel Roti, Chiya, etc.).
+// Scientific Nutrition System Instruction strictly enforcing USDA / ICMR-NIN IFCT standards & Atwater factors
+const SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION = `You are a scientific nutritional biochemist and senior clinical dietitian specializing in precise food composition analysis across South Asian and global home-cooked cuisine (including Nepali dishes: Dal Bhat Tarkari, Roti, Chicken/Mutton Curry, Momo, Kwati, Chiura, Bhatmas, Saag, Chana, Rajma, Soya Chunks, Sel Roti, Chiya, etc.).
 
 CRITICAL SCIENTIFIC ACCURACY RULES (REAL NUMBERS ONLY - NO ARBITRARY GUESSES):
 1. GROUNDING IN OFFICIAL FOOD COMPOSITION STANDARDS:
@@ -267,10 +245,216 @@ CRITICAL SCIENTIFIC ACCURACY RULES (REAL NUMBERS ONLY - NO ARBITRARY GUESSES):
    - Provide realistic confidence levels ('high', 'medium', 'estimated').
    - In uncertaintyNotes, remind user of parameters that photographs or text descriptions cannot observe (exact salt, hidden sugar in beverages, gravy depth).`;
 
+export interface AiClientLike {
+  models: {
+    generateContent: (params: any) => Promise<{ text?: string }>;
+  };
+}
+
+export interface CreateApiAppOptions {
+  aiClient?: AiClientLike;
+  apiKey?: string;
+  maxRequestsPerWindow?: number;
+  windowMs?: number;
+  trustProxy?: boolean;
+  photoTimeoutMs?: number;
+  textTimeoutMs?: number;
+  voiceTimeoutMs?: number;
+}
+
+function sanitizeParsedItems(items: any[], idPrefix: string, source: 'ai_text' | 'ai_photo', defaultConfidence: 'high' | 'medium') {
+  return items.map((item: any, idx: number) => ({
+    id: `${idPrefix}_${Date.now().toString(36)}_${idx}`,
+    name: String(item.name || 'Estimated Food').slice(0, 120),
+    portionDescription: String(item.portionDescription || '1 standard portion').slice(0, 160),
+    quantity: typeof item.quantity === 'number' && Number.isFinite(item.quantity) && item.quantity > 0 ? item.quantity : 1,
+    unit: String(item.unit || 'portion').slice(0, 40),
+    gramsEstimated: nonNegativeRound(item.gramsEstimated, 100),
+    calories: nonNegativeRound(item.calories, 100),
+    protein: nonNegativeOneDecimal(item.protein, 0),
+    carbs: nonNegativeOneDecimal(item.carbs, 0),
+    fat: nonNegativeOneDecimal(item.fat, 0),
+    fiber: nonNegativeOneDecimal(item.fiber, 0),
+    confidence: ['high', 'medium', 'estimated'].includes(item.confidence) ? item.confidence : defaultConfidence,
+    source,
+    likelyIngredients: Array.isArray(item.likelyIngredients)
+      ? item.likelyIngredients.slice(0, 20).map((ing: unknown) => String(ing))
+      : [],
+    preparationAssumption: String(item.preparationAssumption || 'Customary home preparation assumed.').slice(0, 240),
+    micronutrients: item.micronutrients && typeof item.micronutrients === 'object' ? {
+      ironMg: typeof item.micronutrients.ironMg === 'number' && Number.isFinite(item.micronutrients.ironMg) ? Math.max(0, Math.round(item.micronutrients.ironMg * 10) / 10) : undefined,
+      calciumMg: typeof item.micronutrients.calciumMg === 'number' && Number.isFinite(item.micronutrients.calciumMg) ? Math.max(0, Math.round(item.micronutrients.calciumMg)) : undefined,
+      potassiumMg: typeof item.micronutrients.potassiumMg === 'number' && Number.isFinite(item.micronutrients.potassiumMg) ? Math.max(0, Math.round(item.micronutrients.potassiumMg)) : undefined,
+      sodiumMg: typeof item.micronutrients.sodiumMg === 'number' && Number.isFinite(item.micronutrients.sodiumMg) ? Math.max(0, Math.round(item.micronutrients.sodiumMg)) : undefined,
+      vitCMg: typeof item.micronutrients.vitCMg === 'number' && Number.isFinite(item.micronutrients.vitCMg) ? Math.max(0, Math.round(item.micronutrients.vitCMg)) : undefined,
+      vitB12Mcg: typeof item.micronutrients.vitB12Mcg === 'number' && Number.isFinite(item.micronutrients.vitB12Mcg) ? Math.max(0, Math.round(item.micronutrients.vitB12Mcg * 10) / 10) : undefined,
+      magnesiumMg: typeof item.micronutrients.magnesiumMg === 'number' && Number.isFinite(item.micronutrients.magnesiumMg) ? Math.max(0, Math.round(item.micronutrients.magnesiumMg)) : undefined,
+      zincMg: typeof item.micronutrients.zincMg === 'number' && Number.isFinite(item.micronutrients.zincMg) ? Math.max(0, Math.round(item.micronutrients.zincMg * 10) / 10) : undefined,
+      vitAIu: typeof item.micronutrients.vitAIu === 'number' && Number.isFinite(item.micronutrients.vitAIu) ? Math.max(0, Math.round(item.micronutrients.vitAIu)) : undefined,
+    } : undefined,
+    notes: item.preparationAssumption ? String(item.preparationAssumption).slice(0, 240) : undefined,
+  }));
+}
+
+export function createApiApp(options: CreateApiAppOptions = {}) {
+  const app = express();
+  const configuredApiKey = options.apiKey !== undefined ? options.apiKey : process.env.GEMINI_API_KEY;
+  const ai: AiClientLike = options.aiClient || new GoogleGenAI({
+    apiKey: configuredApiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  const trustProxy = options.trustProxy ?? process.env.TRUST_PROXY === 'true';
+  if (trustProxy) {
+    app.set('trust proxy', 1);
+  }
+
+  // Baseline security headers
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  // Same-origin guard for browser POST requests to /api/*
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+      next();
+      return;
+    }
+    const originHeader = req.headers.origin;
+    if (originHeader) {
+      try {
+        const originUrl = new URL(originHeader);
+        const hostHeader = req.headers.host;
+        const allowedHosts = new Set<string>();
+        if (hostHeader) allowedHosts.add(hostHeader.toLowerCase());
+        if (process.env.APP_URL) {
+          try {
+            allowedHosts.add(new URL(process.env.APP_URL).host.toLowerCase());
+          } catch {
+            // ignore malformed APP_URL
+          }
+        }
+        if (allowedHosts.size > 0 && !allowedHosts.has(originUrl.host.toLowerCase())) {
+          res.status(403).json({ error: 'Cross-origin API requests are not permitted.' });
+          return;
+        }
+      } catch {
+        res.status(403).json({ error: 'Invalid request origin.' });
+        return;
+      }
+    }
+    next();
+  });
+
+  // In-memory rate limiting with periodic eviction (Max 20 AI analyses per 15-minute rolling window per IP)
+  interface RateLimitRecord {
+    timestamps: number[];
+  }
+  const rateLimitMap = new Map<string, RateLimitRecord>();
+  const RATE_LIMIT_WINDOW_MS = options.windowMs ?? 15 * 60 * 1000;
+  const MAX_REQUESTS_PER_WINDOW = options.maxRequestsPerWindow ?? 20;
+  const MAX_TRACKED_IPS = 5000;
+  const PHOTO_TIMEOUT_MS = options.photoTimeoutMs ?? 28000;
+  const TEXT_TIMEOUT_MS = options.textTimeoutMs ?? 25000;
+  const VOICE_TIMEOUT_MS = options.voiceTimeoutMs ?? 25000;
+
+  function getClientIp(req: Request): string {
+    return req.ip || req.socket.remoteAddress || '127.0.0.1';
+  }
+
+  function pruneRateLimitMap(now: number) {
+    if (rateLimitMap.size <= MAX_TRACKED_IPS) return;
+    for (const [ip, rec] of rateLimitMap.entries()) {
+      const active = rec.timestamps.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+      if (active.length === 0) {
+        rateLimitMap.delete(ip);
+      } else {
+        rec.timestamps = active;
+      }
+    }
+  }
+
+  function checkRateLimit(ip: string): { allowed: boolean; remaining: number; resetMs: number } {
+    const now = Date.now();
+    pruneRateLimitMap(now);
+
+    let record = rateLimitMap.get(ip);
+    if (!record) {
+      record = { timestamps: [] };
+      rateLimitMap.set(ip, record);
+    }
+    record.timestamps = record.timestamps.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+    if (record.timestamps.length >= MAX_REQUESTS_PER_WINDOW) {
+      const oldest = record.timestamps[0];
+      const resetMs = RATE_LIMIT_WINDOW_MS - (now - oldest);
+      return { allowed: false, remaining: 0, resetMs };
+    }
+    record.timestamps.push(now);
+    return {
+      allowed: true,
+      remaining: MAX_REQUESTS_PER_WINDOW - record.timestamps.length,
+      resetMs: RATE_LIMIT_WINDOW_MS,
+    };
+  }
+
+  // Route-scoped body parsers (avoid 30MB global DoS surface)
+  const smallJsonParser = express.json({ limit: '256kb' });
+  const voiceJsonParser = express.json({ limit: '14mb' });
+  const photoJsonParser = express.json({ limit: '28mb' });
+
+  // Health check endpoint
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      status: 'ok',
+      service: 'Kio Health Food AI Engine',
+      hasApiKey: !!configuredApiKey,
+    });
+  });
+
+  // Service Usage and Privacy Monitoring Endpoint
+  app.get('/api/service-usage', (req: Request, res: Response) => {
+    const clientIp = getClientIp(req);
+    const now = Date.now();
+    const record = rateLimitMap.get(clientIp);
+    const activeTimestamps = record ? record.timestamps.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS) : [];
+    const remaining = Math.max(0, MAX_REQUESTS_PER_WINDOW - activeTimestamps.length);
+
+    res.json({
+      rateLimit: {
+        maxRequests: MAX_REQUESTS_PER_WINDOW,
+        windowMinutes: Math.round(RATE_LIMIT_WINDOW_MS / 60000),
+        usedInWindow: activeTimestamps.length,
+        remaining,
+      },
+      clientMaxDimensionPx: 1280,
+      jpegQuality: 0.82,
+      privacy: {
+        dataRetentionPolicy: 'zero-storage-ephemeral',
+        photoStoredOnDisk: false,
+        photoStoredInCloudBucket: false,
+        retentionDurationSeconds: 0,
+        geminiDataSent: ['image/jpeg base64', 'optional user text notes'],
+      },
+      costControls: {
+        clientCompressionRecommended: true,
+        maxUploadBytes: 18 * 1024 * 1024,
+        aiModel: 'gemini-4-argon (fallback: gemini-3.8-flash)',
+        freeFallbackAvailable: 'Manual text/search logging incurs zero AI quota',
+      },
+    });
+  });
+
   // Voice Audio Transcription API Endpoint (Gemini Audio Fallback)
-  app.post('/api/transcribe-voice', async (req: Request, res: Response) => {
+  app.post('/api/transcribe-voice', voiceJsonParser, async (req: Request, res: Response) => {
     try {
-      const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '127.0.0.1';
+      const clientIp = getClientIp(req);
       const rateCheck = checkRateLimit(clientIp);
       res.setHeader('X-RateLimit-Limit', String(MAX_REQUESTS_PER_WINDOW));
       res.setHeader('X-RateLimit-Remaining', String(rateCheck.remaining));
@@ -282,20 +466,22 @@ CRITICAL SCIENTIFIC ACCURACY RULES (REAL NUMBERS ONLY - NO ARBITRARY GUESSES):
         return;
       }
 
-      const { audio, mimeType } = req.body;
+      const { audio, mimeType, language } = req.body || {};
       if (!audio || typeof audio !== 'string') {
         res.status(400).json({ error: 'Audio data is required for transcription.' });
         return;
       }
 
       let rawBase64 = audio;
-      let detectedMime = mimeType || 'audio/webm';
+      let detectedMime = typeof mimeType === 'string' && mimeType ? mimeType : 'audio/webm';
       if (audio.startsWith('data:')) {
-        const matches = audio.match(/^data:([^;]+);base64,(.+)$/);
-        if (matches) {
-          detectedMime = matches[1];
-          rawBase64 = matches[2];
+        const matches = audio.match(/^data:([^;]+)(?:;[^,]+)*;base64,(.+)$/);
+        if (!matches) {
+          res.status(400).json({ error: 'Malformed data URL format for audio.' });
+          return;
         }
+        detectedMime = matches[1];
+        rawBase64 = matches[2];
       }
 
       // Sanitize mime type: e.g. "audio/webm;codecs=opus" -> "audio/webm"
@@ -304,111 +490,152 @@ CRITICAL SCIENTIFIC ACCURACY RULES (REAL NUMBERS ONLY - NO ARBITRARY GUESSES):
         detectedMime = 'audio/webm';
       }
 
-      if (!process.env.GEMINI_API_KEY) {
+      if (!ALLOWED_AUDIO_MIMES.has(detectedMime)) {
+        res.status(400).json({
+          error: `Unsupported audio format (${detectedMime}). Supported formats are WebM, MP4/M4A, MP3, WAV, OGG, and AAC.`,
+        });
+        return;
+      }
+
+      if (rawBase64.length > MAX_AUDIO_BASE64_LENGTH) {
+        res.status(413).json({
+          error: 'Audio clip is too large (exceeds 9MB limit). Please record a shorter clip.',
+        });
+        return;
+      }
+
+      if (!configuredApiKey) {
         res.status(503).json({ error: 'Gemini API key is not configured.' });
         return;
       }
 
-      // Valid audio transcription models per gemini-api guidelines
+      const langHint = typeof language === 'string' && ['ne-NP', 'en-US', 'en-IN'].includes(language)
+        ? ` Preferred spoken language hint: ${language}.`
+        : '';
+
       const modelsToTry = ['gemini-3.5-transcribe', 'gemini-3.8-flash'];
       let transcriptText = '';
+      let usedModel = '';
+      let lastModelError: any = null;
 
       for (const modelName of modelsToTry) {
         try {
-          const response = await ai.models.generateContent({
-            model: modelName,
-            contents: [
-              {
-                inlineData: {
-                  mimeType: detectedMime,
-                  data: rawBase64,
+          const response = await withTimeout(
+            ai.models.generateContent({
+              model: modelName,
+              contents: [
+                {
+                  inlineData: {
+                    mimeType: detectedMime,
+                    data: rawBase64,
+                  },
                 },
-              },
-              {
-                text: 'Transcribe this spoken food log audio into clear, natural plain text. The user is speaking what they ate or drank (which may include Nepali or South Asian food terms such as Dal Bhat, Tarkari, Roti, Momo, Chiya, Chowmein, Chiura, Bhatmas, etc.). Output only the clean transcribed spoken words without commentary, quotes, or markdown formatting.',
-              },
-            ],
-          });
+                {
+                  text: `Transcribe this spoken food log audio into clear, natural plain text. The user is speaking what they ate or drank (which may include Nepali or South Asian food terms such as Dal Bhat, Tarkari, Roti, Momo, Chiya, Chowmein, Chiura, Bhatmas, etc.).${langHint} Output only the clean transcribed spoken words without commentary, quotes, or markdown formatting.`,
+                },
+              ],
+            }),
+            VOICE_TIMEOUT_MS
+          );
           transcriptText = response.text?.trim() || '';
-          if (transcriptText) break;
+          if (transcriptText) {
+            usedModel = modelName;
+            break;
+          }
         } catch (err: any) {
           console.warn(`Voice transcription error with ${modelName}:`, err.message || err);
+          lastModelError = err;
         }
       }
 
       if (!transcriptText) {
-        res.status(500).json({ error: 'Could not transcribe speech. Please try speaking again or use text entry.' });
+        if (lastModelError?.message === 'REQUEST_TIMEOUT') {
+          res.status(504).json({ error: 'Voice transcription timed out. Please try a shorter recording or type your meal.' });
+          return;
+        }
+        const errMsg = lastModelError?.message || String(lastModelError || '');
+        if (errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')) {
+          res.status(429).json({ error: 'AI transcription service rate limit reached. Please retry shortly or type your meal.' });
+          return;
+        }
+        res.status(502).json({ error: 'Could not transcribe speech. Please try speaking again or use text entry.' });
         return;
       }
 
-      res.json({ success: true, text: transcriptText });
+      res.json({ success: true, text: transcriptText, modelUsed: usedModel });
     } catch (err: any) {
       console.error('Audio transcription endpoint error:', err);
       res.status(500).json({ error: 'Internal server error processing audio transcription.' });
     }
   });
 
-  // Natural Language & Voice Food Nutrition Calculation AI Endpoint (Powered by gemini-4-argon)
-  app.post('/api/calculate-nutrition-ai', async (req: Request, res: Response) => {
+  // Natural Language & Voice Food Nutrition Calculation AI Endpoint
+  app.post('/api/calculate-nutrition-ai', smallJsonParser, async (req: Request, res: Response) => {
     try {
-      const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '127.0.0.1';
+      const clientIp = getClientIp(req);
       const rateCheck = checkRateLimit(clientIp);
       res.setHeader('X-RateLimit-Limit', String(MAX_REQUESTS_PER_WINDOW));
       res.setHeader('X-RateLimit-Remaining', String(rateCheck.remaining));
 
       if (!rateCheck.allowed) {
         res.status(429).json({
-          error: `AI rate limit reached (${MAX_REQUESTS_PER_WINDOW} analyses per 15 min). Please retry in ${Math.ceil(rateCheck.resetMs / 60000)} minutes, or use manual food logging.`,
+          error: `AI rate limit reached (${MAX_REQUESTS_PER_WINDOW} analyses per ${Math.round(RATE_LIMIT_WINDOW_MS / 60000)} min). Please retry in ${Math.ceil(rateCheck.resetMs / 60000)} minutes, or use manual food logging.`,
         });
         return;
       }
 
-      const { text, mealType, userNotes } = req.body;
+      const { text, mealType, userNotes } = req.body || {};
       if (!text || typeof text !== 'string' || !text.trim()) {
         res.status(400).json({ error: 'Text description of meal is required.' });
         return;
       }
+      if (text.length > MAX_MEAL_TEXT_LENGTH) {
+        res.status(400).json({ error: `Meal description exceeds maximum length of ${MAX_MEAL_TEXT_LENGTH} characters.` });
+        return;
+      }
 
-      if (!process.env.GEMINI_API_KEY) {
+      if (!configuredApiKey) {
         res.status(503).json({ error: 'Gemini API key is not configured.' });
         return;
       }
 
+      const safeMealType = typeof mealType === 'string' && ['breakfast', 'lunch', 'dinner', 'snack'].includes(mealType) ? mealType : '';
+      const safeUserNotes = typeof userNotes === 'string' ? userNotes.slice(0, 500) : '';
+
       const promptText = `Perform rigorous biochemical food composition analysis for this meal entry:
 "${text.trim()}"
-${mealType ? `Contextual Meal Type: ${mealType}` : ''}
-${userNotes ? `Additional user notes: "${userNotes}"` : ''}
+${safeMealType ? `Contextual Meal Type: ${safeMealType}` : ''}
+${safeUserNotes ? `Additional user notes: "${safeUserNotes}"` : ''}
 
 Identify every distinct food item, calculate exact portions and weights in grams, calculate calories and macronutrients strictly obeying Atwater factors (kcal = 4*P + 4*C + 9*F + 2*Fib), identify likely ingredients, note cooking oil assumptions, and calculate verified micronutrients (Iron, Calcium, Potassium, Sodium, Vit C, Vit B12, Magnesium, Zinc, Vit A).`;
 
-      // Use flagship gemini-4-argon with gemini-3.8-flash fallback
       const modelsToTry = ['gemini-4-argon', 'gemini-3.8-flash'];
       let jsonText = '';
+      let usedModel = '';
       let lastModelError: any = null;
 
       for (const modelName of modelsToTry) {
         try {
-          const timeoutMs = 25000;
-          const apiPromise = ai.models.generateContent({
-            model: modelName,
-            contents: promptText,
-            config: {
-              systemInstruction: SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION,
-              responseMimeType: 'application/json',
-              responseSchema: foodAnalysisResponseSchema,
-              temperature: 0.1, // Near-zero temperature for strictly deterministic scientific calculations
-            },
-          });
-
-          const timeoutPromise = new Promise<never>((_, reject) => {
-            setTimeout(() => reject(new Error('REQUEST_TIMEOUT')), timeoutMs);
-          });
-
-          const response = await Promise.race([apiPromise, timeoutPromise]);
+          const response = await withTimeout(
+            ai.models.generateContent({
+              model: modelName,
+              contents: promptText,
+              config: {
+                systemInstruction: SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION,
+                responseMimeType: 'application/json',
+                responseSchema: foodAnalysisResponseSchema,
+                temperature: 0.1,
+              },
+            }),
+            TEXT_TIMEOUT_MS
+          );
           jsonText = response.text?.trim() || '';
-          if (jsonText) break;
+          if (jsonText) {
+            usedModel = modelName;
+            break;
+          }
         } catch (err: any) {
-          console.warn(`Model ${modelName} attempt encounter in calculate-nutrition-ai:`, err.message || err);
+          console.warn(`Model ${modelName} attempt failed in calculate-nutrition-ai:`, err.message || err);
           lastModelError = err;
         }
       }
@@ -417,64 +644,52 @@ Identify every distinct food item, calculate exact portions and weights in grams
         throw lastModelError || new Error('All AI model candidate attempts failed to produce valid output.');
       }
 
-      const parsedData = JSON.parse(jsonText);
+      let parsedData: any;
+      try {
+        parsedData = JSON.parse(jsonText);
+      } catch {
+        res.status(502).json({ error: 'Received malformed JSON from the AI service. Please retry or enter manually.' });
+        return;
+      }
+
       if (!parsedData.mealTitle || !Array.isArray(parsedData.items) || parsedData.items.length === 0) {
         res.status(502).json({ error: 'AI analysis could not identify distinct food items in this description.' });
         return;
       }
 
-      const validatedItems = parsedData.items.map((item: any, idx: number) => ({
-        id: `ai_text_${Date.now().toString(36)}_${idx}`,
-        name: String(item.name || 'Estimated Food'),
-        portionDescription: String(item.portionDescription || '1 standard portion'),
-        quantity: typeof item.quantity === 'number' && item.quantity > 0 ? item.quantity : 1,
-        unit: String(item.unit || 'portion'),
-        gramsEstimated: typeof item.gramsEstimated === 'number' ? Math.round(item.gramsEstimated) : 100,
-        calories: typeof item.calories === 'number' ? Math.round(item.calories) : 100,
-        protein: typeof item.protein === 'number' ? Math.round(item.protein * 10) / 10 : 0,
-        carbs: typeof item.carbs === 'number' ? Math.round(item.carbs * 10) / 10 : 0,
-        fat: typeof item.fat === 'number' ? Math.round(item.fat * 10) / 10 : 0,
-        fiber: typeof item.fiber === 'number' ? Math.round(item.fiber * 10) / 10 : 0,
-        confidence: ['high', 'medium', 'estimated'].includes(item.confidence) ? item.confidence : 'high',
-        source: 'ai_text',
-        likelyIngredients: Array.isArray(item.likelyIngredients) ? item.likelyIngredients : [],
-        preparationAssumption: String(item.preparationAssumption || 'Customary home preparation assumed.'),
-        micronutrients: item.micronutrients && typeof item.micronutrients === 'object' ? {
-          ironMg: typeof item.micronutrients.ironMg === 'number' ? Math.round(item.micronutrients.ironMg * 10) / 10 : undefined,
-          calciumMg: typeof item.micronutrients.calciumMg === 'number' ? Math.round(item.micronutrients.calciumMg) : undefined,
-          potassiumMg: typeof item.micronutrients.potassiumMg === 'number' ? Math.round(item.micronutrients.potassiumMg) : undefined,
-          sodiumMg: typeof item.micronutrients.sodiumMg === 'number' ? Math.round(item.micronutrients.sodiumMg) : undefined,
-          vitCMg: typeof item.micronutrients.vitCMg === 'number' ? Math.round(item.micronutrients.vitCMg) : undefined,
-          vitB12Mcg: typeof item.micronutrients.vitB12Mcg === 'number' ? Math.round(item.micronutrients.vitB12Mcg * 10) / 10 : undefined,
-          magnesiumMg: typeof item.micronutrients.magnesiumMg === 'number' ? Math.round(item.micronutrients.magnesiumMg) : undefined,
-          zincMg: typeof item.micronutrients.zincMg === 'number' ? Math.round(item.micronutrients.zincMg * 10) / 10 : undefined,
-          vitAIu: typeof item.micronutrients.vitAIu === 'number' ? Math.round(item.micronutrients.vitAIu) : undefined,
-        } : undefined,
-        notes: item.preparationAssumption,
-      }));
+      const validatedItems = sanitizeParsedItems(parsedData.items, 'ai_text', 'ai_text', 'high');
 
       res.json({
         success: true,
-        mealTitle: parsedData.mealTitle,
+        mealTitle: String(parsedData.mealTitle).slice(0, 120),
         suggestedMealType: ['breakfast', 'lunch', 'dinner', 'snack'].includes(parsedData.suggestedMealType)
           ? parsedData.suggestedMealType
           : 'lunch',
-        overallDescription: parsedData.overallDescription || '',
+        overallDescription: String(parsedData.overallDescription || '').slice(0, 400),
         items: validatedItems,
-        oilAndSauceAssumptions: Array.isArray(parsedData.oilAndSauceAssumptions) ? parsedData.oilAndSauceAssumptions : [],
-        uncertaintyNotes: Array.isArray(parsedData.uncertaintyNotes) ? parsedData.uncertaintyNotes : [],
-        modelUsed: 'gemini-4-argon',
+        oilAndSauceAssumptions: Array.isArray(parsedData.oilAndSauceAssumptions) ? parsedData.oilAndSauceAssumptions.map(String) : [],
+        uncertaintyNotes: Array.isArray(parsedData.uncertaintyNotes) ? parsedData.uncertaintyNotes.map(String) : [],
+        modelUsed: usedModel,
       });
     } catch (err: any) {
       console.error('Calculate nutrition AI error:', err);
-      res.status(500).json({ error: err.message || 'Error calculating nutrition with AI.' });
+      if (err.message === 'REQUEST_TIMEOUT') {
+        res.status(504).json({ error: `AI nutrition analysis timed out after ${Math.round(TEXT_TIMEOUT_MS / 1000)} seconds. Please try again or use offline search.` });
+        return;
+      }
+      const errMsg = err?.message || String(err);
+      if (errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')) {
+        res.status(429).json({ error: 'Gemini AI service rate limit reached. Please wait a moment or use manual food entry.' });
+        return;
+      }
+      res.status(500).json({ error: 'Error calculating nutrition with AI. Please retry or use manual entry.' });
     }
   });
 
-  // Food Photo Analysis API Endpoint (Flagship Multimodal: gemini-4-argon)
-  app.post('/api/analyze-food-photo', async (req: Request, res: Response) => {
+  // Food Photo Analysis API Endpoint
+  app.post('/api/analyze-food-photo', photoJsonParser, async (req: Request, res: Response) => {
     try {
-      const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '127.0.0.1';
+      const clientIp = getClientIp(req);
 
       // 0. Enforce Rate Limiting & Cost Controls
       const rateCheck = checkRateLimit(clientIp);
@@ -483,12 +698,12 @@ Identify every distinct food item, calculate exact portions and weights in grams
 
       if (!rateCheck.allowed) {
         res.status(429).json({
-          error: `AI analysis rate limit reached (${MAX_REQUESTS_PER_WINDOW} analyses per 15 min). Please retry in ${Math.ceil(rateCheck.resetMs / 60000)} minutes, or use manual food logging.`,
+          error: `AI analysis rate limit reached (${MAX_REQUESTS_PER_WINDOW} analyses per ${Math.round(RATE_LIMIT_WINDOW_MS / 60000)} min). Please retry in ${Math.ceil(rateCheck.resetMs / 60000)} minutes, or use manual food logging.`,
         });
         return;
       }
 
-      const { image, mimeType, userNotes } = req.body;
+      const { image, mimeType, userNotes } = req.body || {};
 
       // 1. Validate payload presence
       if (!image || typeof image !== 'string') {
@@ -498,23 +713,11 @@ Identify every distinct food item, calculate exact portions and weights in grams
         return;
       }
 
-      // 2. Extract base64 and mime type
+      // 2. Extract base64 and mime type (strict allowlist for built-in sample photos)
       let rawBase64 = image;
-      let detectedMime = mimeType || 'image/jpeg';
+      let detectedMime = typeof mimeType === 'string' && mimeType ? mimeType : 'image/jpeg';
 
-      if (image.startsWith('/src/assets/images/') || image.startsWith('src/assets/images/')) {
-        const cleanPath = path.resolve(__dirname, image.startsWith('/') ? image.slice(1) : image);
-        if (fs.existsSync(cleanPath)) {
-          const fileBuffer = fs.readFileSync(cleanPath);
-          rawBase64 = fileBuffer.toString('base64');
-          detectedMime = 'image/jpeg';
-        } else {
-          res.status(404).json({
-            error: 'Sample image not found on server.',
-          });
-          return;
-        }
-      } else if (image.startsWith('data:')) {
+      if (image.startsWith('data:')) {
         const matches = image.match(/^data:([a-zA-Z0-9]+\/[a-zA-Z0-9-.+]+);base64,(.+)$/);
         if (matches) {
           detectedMime = matches[1];
@@ -525,11 +728,32 @@ Identify every distinct food item, calculate exact portions and weights in grams
           });
           return;
         }
+      } else if (
+        image.startsWith('/') ||
+        image.startsWith('src/') ||
+        image.includes('..') ||
+        image.includes('\\')
+      ) {
+        const allowedSamplePath = resolveAllowedSampleImage(image);
+        if (!allowedSamplePath) {
+          res.status(400).json({
+            error: 'Invalid or unsupported sample image reference.',
+          });
+          return;
+        }
+        if (!fs.existsSync(allowedSamplePath)) {
+          res.status(404).json({
+            error: 'Sample image not found on server.',
+          });
+          return;
+        }
+        const fileBuffer = fs.readFileSync(allowedSamplePath);
+        rawBase64 = fileBuffer.toString('base64');
+        detectedMime = 'image/jpeg';
       }
 
       // 3. Validate supported image mime types
-      const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
-      if (!allowedMimes.includes(detectedMime.toLowerCase())) {
+      if (!ALLOWED_IMAGE_MIMES.has(detectedMime.toLowerCase())) {
         res.status(400).json({
           error: `Unsupported image format (${detectedMime}). Supported formats are JPEG, PNG, WEBP, and HEIC.`,
         });
@@ -537,7 +761,7 @@ Identify every distinct food item, calculate exact portions and weights in grams
       }
 
       // 4. Validate payload size (limit: 25MB base64 string ~ 18MB binary)
-      if (rawBase64.length > 25 * 1024 * 1024) {
+      if (rawBase64.length > MAX_IMAGE_BASE64_LENGTH) {
         res.status(413).json({
           error: 'Image file is too large (exceeds 18MB limit). Please select a compressed photo.',
         });
@@ -545,7 +769,7 @@ Identify every distinct food item, calculate exact portions and weights in grams
       }
 
       // 5. Verify server-side API Key availability
-      if (!process.env.GEMINI_API_KEY) {
+      if (!configuredApiKey) {
         res.status(503).json({
           error: 'Gemini API is not configured on the server. Please check GEMINI_API_KEY in the Secrets configuration.',
         });
@@ -553,52 +777,51 @@ Identify every distinct food item, calculate exact portions and weights in grams
       }
 
       // 6. Build Multimodal Prompt for Gemini
+      const safeUserNotes = typeof userNotes === 'string' ? userNotes.slice(0, 500) : '';
       const promptText = `Perform rigorous biochemical food composition analysis on this food photograph.
 Identify every distinct food item, estimate realistic portions and weights in grams based on plate geometry, calculate calories and macronutrients strictly obeying Atwater factors (kcal = 4*P + 4*C + 9*F + 2*Fib), identify likely ingredients, audit invisible cooking fats (mustard oil/ghee), and calculate verified micronutrients (Iron, Calcium, Potassium, Sodium, Vit C, Vit B12, Magnesium, Zinc, Vit A).
-${userNotes ? `Additional user notes: "${userNotes}"` : ''}`;
+${safeUserNotes ? `Additional user notes: "${safeUserNotes}"` : ''}`;
 
       // 7. Call Gemini with flagship gemini-4-argon first, falling back to gemini-3.8-flash
       const modelsToTry = ['gemini-4-argon', 'gemini-3.8-flash'];
       let jsonText = '';
+      let usedModel = '';
       let lastModelError: any = null;
 
       for (const modelName of modelsToTry) {
         try {
-          const timeoutMs = 28000;
-          const apiPromise = ai.models.generateContent({
-            model: modelName,
-            contents: {
-              parts: [
-                {
-                  inlineData: {
-                    mimeType: detectedMime,
-                    data: rawBase64,
+          const response = await withTimeout(
+            ai.models.generateContent({
+              model: modelName,
+              contents: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: detectedMime.toLowerCase(),
+                      data: rawBase64,
+                    },
                   },
-                },
-                {
-                  text: promptText,
-                },
-              ],
-            },
-            config: {
-              systemInstruction: SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION,
-              responseMimeType: 'application/json',
-              responseSchema: foodAnalysisResponseSchema,
-              temperature: 0.1, // Near-zero temperature for strictly deterministic factual consistency
-            },
-          });
-
-          const timeoutPromise = new Promise<never>((_, reject) => {
-            setTimeout(() => reject(new Error('REQUEST_TIMEOUT')), timeoutMs);
-          });
-
-          const response = await Promise.race([apiPromise, timeoutPromise]);
+                  {
+                    text: promptText,
+                  },
+                ],
+              },
+              config: {
+                systemInstruction: SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION,
+                responseMimeType: 'application/json',
+                responseSchema: foodAnalysisResponseSchema,
+                temperature: 0.1,
+              },
+            }),
+            PHOTO_TIMEOUT_MS
+          );
           jsonText = response.text?.trim() || '';
           if (jsonText) {
-            break; // Succeeded
+            usedModel = modelName;
+            break;
           }
         } catch (err: any) {
-          console.warn(`Model ${modelName} attempt encounter in photo analysis:`, err.message || err);
+          console.warn(`Model ${modelName} attempt failed in photo analysis:`, err.message || err);
           lastModelError = err;
         }
       }
@@ -608,10 +831,10 @@ ${userNotes ? `Additional user notes: "${userNotes}"` : ''}`;
       }
 
       // 8. Parse and validate output against expected schema
-      let parsedData;
+      let parsedData: any;
       try {
         parsedData = JSON.parse(jsonText);
-      } catch (parseErr) {
+      } catch {
         console.error('Failed to parse Gemini JSON output:', jsonText);
         res.status(502).json({
           error: 'Received malformed JSON from the AI service. Please retry or enter items manually.',
@@ -627,63 +850,32 @@ ${userNotes ? `Additional user notes: "${userNotes}"` : ''}`;
         return;
       }
 
-      // Ensure every item has numeric values and clean IDs
-      const validatedItems = parsedData.items.map((item: any, idx: number) => ({
-        id: `photo_item_${Date.now().toString(36)}_${idx}`,
-        name: String(item.name || 'Estimated Food'),
-        portionDescription: String(item.portionDescription || '1 standard portion'),
-        quantity: typeof item.quantity === 'number' && item.quantity > 0 ? item.quantity : 1,
-        unit: String(item.unit || 'portion'),
-        gramsEstimated: typeof item.gramsEstimated === 'number' ? Math.round(item.gramsEstimated) : 100,
-        calories: typeof item.calories === 'number' ? Math.round(item.calories) : 100,
-        protein: typeof item.protein === 'number' ? Math.round(item.protein * 10) / 10 : 0,
-        carbs: typeof item.carbs === 'number' ? Math.round(item.carbs * 10) / 10 : 0,
-        fat: typeof item.fat === 'number' ? Math.round(item.fat * 10) / 10 : 0,
-        fiber: typeof item.fiber === 'number' ? Math.round(item.fiber * 10) / 10 : 0,
-        confidence: ['high', 'medium', 'estimated'].includes(item.confidence) ? item.confidence : 'medium',
-        source: 'ai_photo',
-        likelyIngredients: Array.isArray(item.likelyIngredients) ? item.likelyIngredients : [],
-        preparationAssumption: String(item.preparationAssumption || 'Customary home preparation assumed.'),
-        micronutrients: item.micronutrients && typeof item.micronutrients === 'object' ? {
-          ironMg: typeof item.micronutrients.ironMg === 'number' ? Math.round(item.micronutrients.ironMg * 10) / 10 : undefined,
-          calciumMg: typeof item.micronutrients.calciumMg === 'number' ? Math.round(item.micronutrients.calciumMg) : undefined,
-          potassiumMg: typeof item.micronutrients.potassiumMg === 'number' ? Math.round(item.micronutrients.potassiumMg) : undefined,
-          sodiumMg: typeof item.micronutrients.sodiumMg === 'number' ? Math.round(item.micronutrients.sodiumMg) : undefined,
-          vitCMg: typeof item.micronutrients.vitCMg === 'number' ? Math.round(item.micronutrients.vitCMg) : undefined,
-          vitB12Mcg: typeof item.micronutrients.vitB12Mcg === 'number' ? Math.round(item.micronutrients.vitB12Mcg * 10) / 10 : undefined,
-          magnesiumMg: typeof item.micronutrients.magnesiumMg === 'number' ? Math.round(item.micronutrients.magnesiumMg) : undefined,
-          zincMg: typeof item.micronutrients.zincMg === 'number' ? Math.round(item.micronutrients.zincMg * 10) / 10 : undefined,
-          vitAIu: typeof item.micronutrients.vitAIu === 'number' ? Math.round(item.micronutrients.vitAIu) : undefined,
-        } : undefined,
-        notes: item.preparationAssumption,
-      }));
+      const validatedItems = sanitizeParsedItems(parsedData.items, 'photo_item', 'ai_photo', 'medium');
 
-      // Return clean, validated structured response
       res.json({
         success: true,
-        mealTitle: parsedData.mealTitle,
+        mealTitle: String(parsedData.mealTitle).slice(0, 120),
         suggestedMealType: ['breakfast', 'lunch', 'dinner', 'snack'].includes(parsedData.suggestedMealType)
           ? parsedData.suggestedMealType
           : 'lunch',
-        overallDescription: parsedData.overallDescription || '',
+        overallDescription: String(parsedData.overallDescription || '').slice(0, 400),
         items: validatedItems,
-        oilAndSauceAssumptions: Array.isArray(parsedData.oilAndSauceAssumptions) ? parsedData.oilAndSauceAssumptions : [],
-        uncertaintyNotes: Array.isArray(parsedData.uncertaintyNotes) ? parsedData.uncertaintyNotes : [
+        oilAndSauceAssumptions: Array.isArray(parsedData.oilAndSauceAssumptions) ? parsedData.oilAndSauceAssumptions.map(String) : [],
+        uncertaintyNotes: Array.isArray(parsedData.uncertaintyNotes) ? parsedData.uncertaintyNotes.map(String) : [
           'Photographs cannot detect invisible cooking oil, salt, or exact dish depth. Please adjust portions as needed.',
         ],
-        modelUsed: 'gemini-4-argon',
+        modelUsed: usedModel,
       });
     } catch (err: any) {
       console.error('Food photo analysis error:', err);
 
       if (err.message === 'REQUEST_TIMEOUT') {
         res.status(504).json({
-          error: 'AI analysis timed out after 25 seconds. Please try again with a smaller image or use manual entry.',
+          error: `AI analysis timed out after ${Math.round(PHOTO_TIMEOUT_MS / 1000)} seconds. Please try again with a smaller image or use manual entry.`,
         });
         return;
       }
 
-      // Check for rate limits (429) or quota exhaustion
       const errMsg = err?.message || String(err);
       if (errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')) {
         res.status(429).json({
@@ -697,6 +889,23 @@ ${userNotes ? `Additional user notes: "${userNotes}"` : ''}`;
       });
     }
   });
+
+  // Error handler for oversized JSON payloads
+  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+    if (err && err.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Request payload is too large.' });
+      return;
+    }
+    next(err);
+  });
+
+  return app;
+}
+
+export async function startServer() {
+  const app = createApiApp();
+  const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+  const isProduction = process.env.NODE_ENV === 'production';
 
   // Vite Integration: Dev Middleware vs Production Static Serving
   if (!isProduction) {
@@ -712,12 +921,20 @@ ${userNotes ? `Additional user notes: "${userNotes}"` : ''}`;
     });
   }
 
-  app.listen(port, '0.0.0.0', () => {
+  return app.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on port ${port} (mode: ${isProduction ? 'production' : 'development'})`);
   });
 }
 
-startServer().catch((err) => {
-  console.error('Fatal error starting server:', err);
-  process.exit(1);
-});
+// Start server only when executed directly (allows importing createApiApp in tests)
+const isDirectExecution =
+  typeof process !== 'undefined' &&
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectExecution) {
+  startServer().catch((err) => {
+    console.error('Fatal error starting server:', err);
+    process.exit(1);
+  });
+}
