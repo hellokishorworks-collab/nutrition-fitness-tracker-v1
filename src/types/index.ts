@@ -15,6 +15,20 @@ export type NutritionSource =
 
 export type ConfidenceLevel = 'high' | 'medium' | 'estimated';
 
+export type ImageValidationStatus =
+  | 'food_detected'
+  | 'non_food'
+  | 'ambiguous'
+  | 'unusable_image';
+
+export type DbMatchStatus = 'matched' | 'unresolved' | 'user_verified';
+
+export type PortionBasis =
+  | 'image_estimated'
+  | 'household_unit'
+  | 'user_weighed'
+  | 'label_serving';
+
 export interface Micronutrients {
   ironMg?: number;
   calciumMg?: number;
@@ -46,6 +60,11 @@ export interface FoodItem {
   source: NutritionSource;
   isAmbiguous?: boolean;
   isDbGrounded?: boolean;
+  dbMatchStatus?: DbMatchStatus;
+  foodIdentificationConfidence?: ConfidenceLevel;
+  portionConfidence?: ConfidenceLevel;
+  portionBasis?: PortionBasis;
+  requiresConfirmation?: boolean;
   matchedDatabaseId?: string;
   referenceSource?: string;
   estimatedOilTsp?: number;
@@ -75,6 +94,8 @@ export interface MealEntry {
   uncertaintyNotes?: string[];
   assumptionsRequiringConfirmation?: string[];
   isSavedMeal?: boolean;
+  idempotencyKey?: string;
+  imageValidationStatus?: ImageValidationStatus;
   createdAt: string;
   updatedAt: string;
 }

@@ -7,6 +7,36 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
 import { validateAndGroundAiItem } from './src/utils/nutritionCalculations';
+import type { ImageValidationStatus } from './src/types';
+
+/**
+ * Provisional validation thresholds (configurable via env; document as provisional until benchmarked).
+ */
+export const PHOTO_VALIDATION_CONFIG = {
+  maxImageBase64Length: 25 * 1024 * 1024, // ~18MB binary
+  validImageStatuses: new Set<ImageValidationStatus>([
+    'food_detected',
+    'non_food',
+    'ambiguous',
+    'unusable_image',
+  ]),
+} as const;
+
+export function logAiDiagnostic(entry: {
+  route: string;
+  provider: 'groq' | 'gemini' | 'none';
+  model?: string;
+  outcome: 'success' | 'rejected' | 'error';
+  imageStatus?: ImageValidationStatus;
+  errorCode?: string;
+  durationMs: number;
+  itemCount?: number;
+  matchedCount?: number;
+  unresolvedCount?: number;
+}) {
+  // Strictly metadata only — never log API keys, raw base64 images, or user PII
+  console.info('[KioAI]', JSON.stringify(entry));
+}
 
 dotenv.config({ path: '.env.local' });
 dotenv.config();
@@ -70,6 +100,247 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   });
 }
 
+interface ClassifiedAiError {
+  status: number;
+  code: string;
+  message: string;
+  nonRetryable: boolean;
+}
+
+function classifyGeminiApiError(err: unknown, timeoutSeconds: number): ClassifiedAiError | null {
+  const errMsg = err instanceof Error ? err.message : String(err || '');
+  const lower = errMsg.toLowerCase();
+
+  if (errMsg === 'REQUEST_TIMEOUT') {
+    return {
+      status: 504,
+      code: 'REQUEST_TIMEOUT',
+      message: `AI analysis timed out after ${timeoutSeconds} seconds. Please try again with a smaller image or use manual entry.`,
+      nonRetryable: false,
+    };
+  }
+  if (
+    errMsg.includes('429') ||
+    errMsg.includes('RESOURCE_EXHAUSTED') ||
+    lower.includes('rate_limit_exceeded') ||
+    lower.includes('rate limit reached')
+  ) {
+    return {
+      status: 429,
+      code: 'RATE_LIMITED',
+      message:
+        'AI service rate limit reached. Please wait a few seconds and try again, or use manual food entry.',
+      nonRetryable: false,
+    };
+  }
+  if (lower.includes('free tier is not available') || lower.includes('set up billing') || lower.includes('billing')) {
+    return {
+      status: 403,
+      code: 'BILLING_REQUIRED',
+      message:
+        'Your Gemini API key project does not have free-tier access or billing enabled. Enable billing at aistudio.google.com/billing, or switch to a free GROQ_API_KEY in .env.local.',
+      nonRetryable: true,
+    };
+  }
+  if (lower.includes('api_key_invalid') || lower.includes('api key not valid') || lower.includes('invalid api key') || lower.includes('invalid_api_key')) {
+    return {
+      status: 401,
+      code: 'API_KEY_INVALID',
+      message:
+        'The configured AI API key was rejected as invalid. Please check or replace your key in .env.local.',
+      nonRetryable: true,
+    };
+  }
+  if (lower.includes('has not been used in project') || lower.includes('permission_denied')) {
+    return {
+      status: 403,
+      code: 'API_DISABLED',
+      message:
+        'The Generative Language / Gemini API is disabled for this Google Cloud project. Enable it in Google AI Studio or use a free GROQ_API_KEY.',
+      nonRetryable: true,
+    };
+  }
+  return null;
+}
+
+const GROQ_JSON_SCHEMA_INSTRUCTIONS = `
+CRITICAL VALIDATION RULES:
+1. Classify the image into EXACTLY ONE "image_status":
+   - "food_detected": Edible food, prepared dishes, ingredients, or beverages are clearly visible and identifiable.
+   - "non_food": Landscapes, trees, sky, people, pets, screens/screenshots, documents, vehicles, rooms, objects, or empty plates.
+   - "ambiguous": Partially visible food, heavy overlap, unclear contents, or closed food packaging without readable labels.
+   - "unusable_image": Extremely blurry, pitch dark, corrupted, washed out, or unrecognizable image.
+2. NEVER copy placeholder names or invent food. If image_status is NOT "food_detected" (or isFood is false), you MUST return "isFood": false, "items": [], "mealTitle": "".
+3. Do NOT guess micronutrients; omit micronutrients or leave as empty object {} (server computes verified micronutrients from food tables).
+
+Return ONLY a single valid JSON object (no markdown, no explanation) matching this exact schema:
+{
+  "image_status": "food_detected" | "non_food" | "ambiguous" | "unusable_image",
+  "isFood": true | false,
+  "detectedScene": "<brief honest description of what is actually shown>",
+  "nonFoodReason": "<reason if image_status is not food_detected, otherwise empty string>",
+  "mealTitle": "<concise name of the actual meal shown, or empty string if not food_detected>",
+  "suggestedMealType": "breakfast" | "lunch" | "dinner" | "snack",
+  "overallDescription": "<brief 1-sentence summary of the actual visible scene or meal>",
+  "items": [
+    {
+      "name": "<actual edible food or drink item observed>",
+      "portionDescription": "<household portion with approximate gram weight>",
+      "quantity": <number>,
+      "unit": "<bowl | katori | piece | roti | plate | cup | serving | tbsp | tsp | g>",
+      "gramsEstimated": <number>,
+      "calories": <number>,
+      "protein": <number>,
+      "carbs": <number>,
+      "fat": <number>,
+      "fiber": <number>,
+      "confidence": "high" | "medium" | "estimated",
+      "likelyIngredients": ["<ingredient>"],
+      "preparationAssumption": "<cooking method and oil/ghee assumed>",
+      "estimatedOilTsp": <number>
+    }
+  ],
+  "oilAndSauceAssumptions": ["<explicit cooking oil/ghee/sauce assumption>"],
+  "uncertaintyNotes": ["<brief caveat about hidden salt, oil, or portion depth>"]
+}`;
+
+function extractJsonObject(raw: string): string {
+  const withoutThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const fenced = withoutThink.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced && fenced[1]) {
+    return fenced[1].trim();
+  }
+  const firstBrace = withoutThink.indexOf('{');
+  const lastBrace = withoutThink.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return withoutThink.slice(firstBrace, lastBrace + 1);
+  }
+  return withoutThink;
+}
+
+async function callGroqChatJson(
+  apiKey: string,
+  model: string,
+  systemPrompt: string,
+  userContent: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>,
+  timeoutMs: number
+): Promise<string> {
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), timeoutMs);
+  const isGptOss = model.startsWith('openai/gpt-oss');
+  const isQwen = model.startsWith('qwen/');
+  const payload: Record<string, unknown> = {
+    model,
+    temperature: 0.1,
+    // Qwen 3.8 free tier enforces 1,000 OTPM; GPT-OSS models support higher output budget for reasoning + JSON
+    max_tokens: isQwen ? 900 : 4096,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userContent },
+    ],
+  };
+  if (isGptOss) {
+    payload.reasoning_effort = 'low';
+  } else {
+    payload.response_format = { type: 'json_object' };
+  }
+
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const bodyText = await res.text();
+    if (!res.ok) {
+      throw new Error(`Groq API ${res.status}: ${bodyText.slice(0, 400)}`);
+    }
+    const parsed = JSON.parse(bodyText);
+    const content = parsed?.choices?.[0]?.message?.content;
+    if (typeof content !== 'string' || !content.trim()) {
+      return '';
+    }
+    const cleaned = extractJsonObject(content);
+    // Validate JSON parses cleanly so malformed/truncated generations fall through to the next model
+    JSON.parse(cleaned);
+    return cleaned;
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('REQUEST_TIMEOUT');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timerId);
+  }
+}
+
+async function callGroqWhisper(
+  apiKey: string,
+  model: string,
+  audioBase64: string,
+  mimeType: string,
+  language: string | undefined,
+  timeoutMs: number
+): Promise<string> {
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const extMap: Record<string, string> = {
+      'audio/webm': 'webm',
+      'audio/mp4': 'm4a',
+      'audio/m4a': 'm4a',
+      'audio/x-m4a': 'm4a',
+      'audio/mpeg': 'mp3',
+      'audio/mp3': 'mp3',
+      'audio/wav': 'wav',
+      'audio/ogg': 'ogg',
+      'audio/flac': 'flac',
+      'audio/aac': 'aac',
+    };
+    const ext = extMap[mimeType.toLowerCase()] || 'webm';
+    const buffer = Buffer.from(audioBase64, 'base64');
+    const form = new FormData();
+    form.append('file', new Blob([buffer], { type: mimeType }), `meal_voice.${ext}`);
+    form.append('model', model);
+    form.append('response_format', 'json');
+    if (language === 'ne-NP') {
+      form.append('language', 'ne');
+    } else if (language === 'en-US' || language === 'en-IN') {
+      form.append('language', 'en');
+    }
+    form.append(
+      'prompt',
+      'Spoken meal log with South Asian and Nepali food terms: Dal Bhat, Tarkari, Roti, Momo, Chiya, Chiura, Bhatmas, Saag, Achar.'
+    );
+
+    const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: form,
+      signal: controller.signal,
+    });
+    const bodyText = await res.text();
+    if (!res.ok) {
+      throw new Error(`Groq Whisper ${res.status}: ${bodyText.slice(0, 400)}`);
+    }
+    const parsed = JSON.parse(bodyText);
+    return typeof parsed?.text === 'string' ? parsed.text.trim() : '';
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('REQUEST_TIMEOUT');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timerId);
+  }
+}
+
 function nonNegativeRound(val: unknown, fallback: number): number {
   return typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.round(val)) : fallback;
 }
@@ -84,9 +355,25 @@ function nonNegativeOneDecimal(val: unknown, fallback: number): number {
 const foodAnalysisResponseSchema = {
   type: Type.OBJECT,
   properties: {
+    image_status: {
+      type: Type.STRING,
+      description: 'Mandatory 4-state classification: food_detected, non_food, ambiguous, or unusable_image.',
+    },
+    isFood: {
+      type: Type.BOOLEAN,
+      description: 'True ONLY if image_status is food_detected and edible food or beverages are clearly visible. False for non_food, ambiguous, or unusable_image.',
+    },
+    detectedScene: {
+      type: Type.STRING,
+      description: 'Short objective description of what is actually visible in the image.',
+    },
+    nonFoodReason: {
+      type: Type.STRING,
+      description: 'Brief explanation if image_status is not food_detected; empty string if food_detected.',
+    },
     mealTitle: {
       type: Type.STRING,
-      description: 'Concise descriptive name for the overall meal (e.g., Traditional Dal Bhat Tarkari, Steamed Chicken Momo Platter, Oatmeal with Fresh Fruit).',
+      description: 'Concise descriptive name for the actual meal shown, or empty string if isFood is false.',
     },
     suggestedMealType: {
       type: Type.STRING,
@@ -262,12 +549,177 @@ export interface AiClientLike {
 export interface CreateApiAppOptions {
   aiClient?: AiClientLike;
   apiKey?: string;
+  groqApiKey?: string;
   maxRequestsPerWindow?: number;
   windowMs?: number;
   trustProxy?: boolean;
   photoTimeoutMs?: number;
   textTimeoutMs?: number;
   voiceTimeoutMs?: number;
+}
+
+export interface PhotoValidationDecision {
+  ok: boolean;
+  httpStatus: number;
+  imageStatus: ImageValidationStatus;
+  errorCode?: string;
+  detectedScene: string;
+  error?: string;
+  rawItems: any[];
+}
+
+const INVALID_ITEM_NAME_RE =
+  /^(none|no food|not food|n\/a|null|unknown|nothing|empty|non-food|unidentified|placeholder)$/i;
+
+/**
+ * Deterministic server-side 4-state image validation gate.
+ * Rejects missing classifications, contradictory flags, non-food scenes, ambiguous scenes,
+ * unusable images, and empty/placeholder item arrays before any nutrition totals are produced.
+ */
+export function validateFoodPhotoAnalysisPayload(parsedData: any): PhotoValidationDecision {
+  if (!parsedData || typeof parsedData !== 'object') {
+    return {
+      ok: false,
+      httpStatus: 502,
+      imageStatus: 'unusable_image',
+      errorCode: 'INVALID_MODEL_RESPONSE',
+      detectedScene: '',
+      error: 'Model returned an invalid response payload. Please retry or log manually.',
+      rawItems: [],
+    };
+  }
+
+  const detectedScene = String(parsedData.detectedScene || parsedData.overallDescription || '')
+    .trim()
+    .slice(0, 180);
+  const nonFoodReason = String(parsedData.nonFoodReason || '').trim().slice(0, 220);
+
+  const rawStatus =
+    typeof parsedData.image_status === 'string'
+      ? parsedData.image_status.trim().toLowerCase()
+      : undefined;
+  const hasValidStatus =
+    rawStatus !== undefined &&
+    PHOTO_VALIDATION_CONFIG.validImageStatuses.has(rawStatus as ImageValidationStatus);
+
+  const hasExplicitIsFood = typeof parsedData.isFood === 'boolean';
+  const isFoodValue = hasExplicitIsFood
+    ? parsedData.isFood
+    : typeof parsedData.isFood === 'string' && ['true', 'false'].includes(parsedData.isFood.toLowerCase())
+    ? parsedData.isFood.toLowerCase() === 'true'
+    : undefined;
+
+  // Missing classification must cause rejection
+  if (!hasValidStatus && isFoodValue === undefined) {
+    return {
+      ok: false,
+      httpStatus: 502,
+      imageStatus: 'ambiguous',
+      errorCode: 'INVALID_MODEL_RESPONSE',
+      detectedScene,
+      error:
+        'Image classification was missing from the AI response. Please retry with a clearer meal photo or log manually.',
+      rawItems: [],
+    };
+  }
+
+  const resolvedStatus: ImageValidationStatus = hasValidStatus
+    ? (rawStatus as ImageValidationStatus)
+    : isFoodValue
+    ? 'food_detected'
+    : 'non_food';
+
+  // Contradictory fields must cause rejection
+  if (isFoodValue === false && resolvedStatus === 'food_detected') {
+    return {
+      ok: false,
+      httpStatus: 422,
+      imageStatus: 'non_food',
+      errorCode: 'NOT_FOOD_IMAGE',
+      detectedScene,
+      error:
+        'Contradictory food classification detected. No nutrition was calculated — please capture a clear food photo.',
+      rawItems: [],
+    };
+  }
+
+  if (resolvedStatus === 'unusable_image') {
+    return {
+      ok: false,
+      httpStatus: 422,
+      imageStatus: 'unusable_image',
+      errorCode: 'UNUSABLE_IMAGE',
+      detectedScene,
+      error: nonFoodReason
+        ? `Photo is too unclear to analyze: ${nonFoodReason}`
+        : 'This photo is too blurry, dark, or unclear to identify food reliably. Please take a sharper, well-lit photograph.',
+      rawItems: [],
+    };
+  }
+
+  if (resolvedStatus === 'ambiguous') {
+    return {
+      ok: false,
+      httpStatus: 422,
+      imageStatus: 'ambiguous',
+      errorCode: 'AMBIGUOUS_IMAGE',
+      detectedScene,
+      error: nonFoodReason
+        ? `Meal is ambiguous: ${nonFoodReason}`
+        : detectedScene
+        ? `Food contents are too unclear to estimate reliably (${detectedScene}). Please take a clearer top-down photo or pick foods from the verified database.`
+        : 'Food contents are too unclear or partially obscured. Please take another photo or select dishes from the verified database.',
+      rawItems: [],
+    };
+  }
+
+  if (resolvedStatus === 'non_food' || isFoodValue === false) {
+    return {
+      ok: false,
+      httpStatus: 422,
+      imageStatus: 'non_food',
+      errorCode: 'NOT_FOOD_IMAGE',
+      detectedScene,
+      error: nonFoodReason
+        ? `No food detected: ${nonFoodReason}`
+        : detectedScene
+        ? `No food or drink was detected in this photo (appears to show: ${detectedScene}). Please upload a clear meal photo.`
+        : 'No food or drink was detected in this photo. Please capture or choose a clear meal photo.',
+      rawItems: [],
+    };
+  }
+
+  const rawItems = Array.isArray(parsedData.items)
+    ? parsedData.items.filter(
+        (item: any) =>
+          item &&
+          typeof item.name === 'string' &&
+          item.name.trim().length > 0 &&
+          !INVALID_ITEM_NAME_RE.test(item.name.trim())
+      )
+    : [];
+
+  if (rawItems.length === 0) {
+    return {
+      ok: false,
+      httpStatus: 422,
+      imageStatus: 'ambiguous',
+      errorCode: 'AMBIGUOUS_IMAGE',
+      detectedScene,
+      error: detectedScene
+        ? `Could not identify distinct food items reliably (${detectedScene}). Please retake the photo or pick foods from the verified database.`
+        : 'Could not identify distinct food items in this photograph. Please try a clearer angle or log manually.',
+      rawItems: [],
+    };
+  }
+
+  return {
+    ok: true,
+    httpStatus: 200,
+    imageStatus: 'food_detected',
+    detectedScene,
+    rawItems,
+  };
 }
 
 function sanitizeParsedItems(items: any[], idPrefix: string, source: 'ai_text' | 'ai_photo', defaultConfidence: 'high' | 'medium') {
@@ -330,14 +782,35 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
     rawApiKey.trim() !== 'your_gemini_api_key_here'
       ? rawApiKey.trim()
       : undefined;
-  const ai: AiClientLike = options.aiClient || new GoogleGenAI({
-    apiKey: configuredApiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+
+  // Prefer Groq free tier when configured (unless a mock Gemini aiClient was injected in tests)
+  const rawGroqKey =
+    options.groqApiKey !== undefined
+      ? options.groqApiKey
+      : options.aiClient
+      ? undefined
+      : process.env.GROQ_API_KEY;
+  const configuredGroqKey =
+    rawGroqKey &&
+    rawGroqKey.trim() !== '' &&
+    rawGroqKey.trim() !== 'MY_GROQ_API_KEY'
+      ? rawGroqKey.trim()
+      : undefined;
+
+  const hasAnyAiKey = Boolean(configuredGroqKey || configuredApiKey);
+
+  const ai: AiClientLike | null =
+    options.aiClient ||
+    (configuredApiKey
+      ? new GoogleGenAI({
+          apiKey: configuredApiKey,
+          httpOptions: {
+            headers: {
+              'User-Agent': 'aistudio-build',
+            },
+          },
+        })
+      : null);
 
   const trustProxy = options.trustProxy ?? process.env.TRUST_PROXY === 'true';
   if (trustProxy) {
@@ -445,7 +918,8 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
     res.json({
       status: 'ok',
       service: 'Kio Health Food AI Engine',
-      hasApiKey: !!configuredApiKey,
+      hasApiKey: hasAnyAiKey,
+      provider: configuredGroqKey ? 'groq' : configuredApiKey ? 'gemini' : 'none',
     });
   });
 
@@ -476,7 +950,9 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
       costControls: {
         clientCompressionRecommended: true,
         maxUploadBytes: 18 * 1024 * 1024,
-        aiModel: 'gemini-4-argon (fallback: gemini-3.8-flash)',
+        aiModel: configuredGroqKey
+          ? 'Groq Qwen 3.8 27B Vision + Whisper Turbo (Free Tier)'
+          : 'gemini-4-argon (fallback: gemini-3.8-flash)',
         freeFallbackAvailable: 'Manual text/search logging incurs zero AI quota',
       },
     });
@@ -535,8 +1011,11 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
         return;
       }
 
-      if (!configuredApiKey) {
-        res.status(503).json({ error: 'Gemini API key is not configured.' });
+      if (!hasAnyAiKey) {
+        res.status(503).json({
+          code: 'API_KEY_MISSING',
+          error: 'No AI API key configured on server. Add GROQ_API_KEY (free) or GEMINI_API_KEY in .env.local.',
+        });
         return;
       }
 
@@ -544,49 +1023,77 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
         ? ` Preferred spoken language hint: ${language}.`
         : '';
 
-      const modelsToTry = ['gemini-3.5-transcribe', 'gemini-3.8-flash', 'gemini-2.5-flash'];
       let transcriptText = '';
       let usedModel = '';
       let lastModelError: any = null;
 
-      for (const modelName of modelsToTry) {
-        try {
-          const response = await withTimeout(
-            ai.models.generateContent({
-              model: modelName,
-              contents: [
-                {
-                  inlineData: {
-                    mimeType: detectedMime,
-                    data: rawBase64,
-                  },
-                },
-                {
-                  text: `Transcribe this spoken food log audio into clear, natural plain text. The user is speaking what they ate or drank (which may include Nepali or South Asian food terms such as Dal Bhat, Tarkari, Roti, Momo, Chiya, Chowmein, Chiura, Bhatmas, etc.).${langHint} Output only the clean transcribed spoken words without commentary, quotes, or markdown formatting.`,
-                },
-              ],
-            }),
-            VOICE_TIMEOUT_MS
-          );
-          transcriptText = response.text?.trim() || '';
-          if (transcriptText) {
-            usedModel = modelName;
-            break;
+      // Prefer Groq Whisper Free Tier when GROQ_API_KEY is configured
+      if (configuredGroqKey) {
+        for (const groqModel of ['whisper-large-v3-turbo', 'whisper-large-v3']) {
+          try {
+            transcriptText = await callGroqWhisper(
+              configuredGroqKey,
+              groqModel,
+              rawBase64,
+              detectedMime,
+              typeof language === 'string' ? language : undefined,
+              VOICE_TIMEOUT_MS
+            );
+            if (transcriptText) {
+              usedModel = `groq/${groqModel}`;
+              break;
+            }
+          } catch (err: any) {
+            console.warn(`Groq Whisper error with ${groqModel}:`, err.message || err);
+            lastModelError = err;
+            if (classifyGeminiApiError(err, Math.round(VOICE_TIMEOUT_MS / 1000))?.nonRetryable) {
+              break;
+            }
           }
-        } catch (err: any) {
-          console.warn(`Voice transcription error with ${modelName}:`, err.message || err);
-          lastModelError = err;
+        }
+      }
+
+      // Gemini Audio Fallback / Primary
+      if (!transcriptText && configuredApiKey && ai) {
+        const modelsToTry = ['gemini-3.5-transcribe', 'gemini-3.8-flash', 'gemini-2.5-flash'];
+        for (const modelName of modelsToTry) {
+          try {
+            const response = await withTimeout(
+              ai.models.generateContent({
+                model: modelName,
+                contents: [
+                  {
+                    inlineData: {
+                      mimeType: detectedMime,
+                      data: rawBase64,
+                    },
+                  },
+                  {
+                    text: `Transcribe this spoken food log audio into clear, natural plain text. The user is speaking what they ate or drank (which may include Nepali or South Asian food terms such as Dal Bhat, Tarkari, Roti, Momo, Chiya, Chowmein, Chiura, Bhatmas, etc.).${langHint} Output only the clean transcribed spoken words without commentary, quotes, or markdown formatting.`,
+                  },
+                ],
+              }),
+              VOICE_TIMEOUT_MS
+            );
+            transcriptText = response.text?.trim() || '';
+            if (transcriptText) {
+              usedModel = modelName;
+              break;
+            }
+          } catch (err: any) {
+            console.warn(`Voice transcription error with ${modelName}:`, err.message || err);
+            lastModelError = err;
+            if (classifyGeminiApiError(err, Math.round(VOICE_TIMEOUT_MS / 1000))?.nonRetryable) {
+              break;
+            }
+          }
         }
       }
 
       if (!transcriptText) {
-        if (lastModelError?.message === 'REQUEST_TIMEOUT') {
-          res.status(504).json({ error: 'Voice transcription timed out. Please try a shorter recording or type your meal.' });
-          return;
-        }
-        const errMsg = lastModelError?.message || String(lastModelError || '');
-        if (errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')) {
-          res.status(429).json({ error: 'AI transcription service rate limit reached. Please retry shortly or type your meal.' });
+        const classified = classifyGeminiApiError(lastModelError, Math.round(VOICE_TIMEOUT_MS / 1000));
+        if (classified) {
+          res.status(classified.status).json({ code: classified.code, error: classified.message });
           return;
         }
         res.status(502).json({ error: 'Could not transcribe speech. Please try speaking again or use text entry.' });
@@ -625,8 +1132,11 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
         return;
       }
 
-      if (!configuredApiKey) {
-        res.status(503).json({ error: 'Gemini API key is not configured.' });
+      if (!hasAnyAiKey) {
+        res.status(503).json({
+          code: 'API_KEY_MISSING',
+          error: 'No AI API key configured on server. Add GROQ_API_KEY (free) or GEMINI_API_KEY in .env.local.',
+        });
         return;
       }
 
@@ -640,34 +1150,66 @@ ${safeUserNotes ? `Additional user notes: "${safeUserNotes}"` : ''}
 
 Identify every distinct food item, calculate exact portions and weights in grams, calculate calories and macronutrients strictly obeying Available-Carb Atwater factors (kcal = 4*P + 4*max(0, C - Fib) + 9*F + 2*Fib where Total Carbs includes Fiber), identify likely ingredients, report estimatedOilTsp (teaspoons of oil/ghee assumed), and calculate verified micronutrients (Iron, Calcium, Potassium, Sodium, Vit C, Vit B12, Magnesium, Zinc, Vit A).`;
 
-      const modelsToTry = ['gemini-4-argon', 'gemini-3.8-flash', 'gemini-2.5-flash'];
       let jsonText = '';
       let usedModel = '';
       let lastModelError: any = null;
 
-      for (const modelName of modelsToTry) {
-        try {
-          const response = await withTimeout(
-            ai.models.generateContent({
-              model: modelName,
-              contents: promptText,
-              config: {
-                systemInstruction: SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION,
-                responseMimeType: 'application/json',
-                responseSchema: foodAnalysisResponseSchema,
-                temperature: 0.1,
-              },
-            }),
-            TEXT_TIMEOUT_MS
-          );
-          jsonText = response.text?.trim() || '';
-          if (jsonText) {
-            usedModel = modelName;
-            break;
+      // Prefer Groq Free Tier text models (separate OTPM bucket from Qwen Vision)
+      if (configuredGroqKey) {
+        const groqTextModels = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+        for (const groqModel of groqTextModels) {
+          try {
+            jsonText = await callGroqChatJson(
+              configuredGroqKey,
+              groqModel,
+              `${SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION}\n${GROQ_JSON_SCHEMA_INSTRUCTIONS}`,
+              promptText,
+              TEXT_TIMEOUT_MS
+            );
+            if (jsonText) {
+              usedModel = `groq/${groqModel}`;
+              break;
+            }
+          } catch (err: any) {
+            console.warn(`Groq model ${groqModel} failed in calculate-nutrition-ai:`, err.message || err);
+            lastModelError = err;
+            if (classifyGeminiApiError(err, Math.round(TEXT_TIMEOUT_MS / 1000))?.nonRetryable) {
+              break;
+            }
           }
-        } catch (err: any) {
-          console.warn(`Model ${modelName} attempt failed in calculate-nutrition-ai:`, err.message || err);
-          lastModelError = err;
+        }
+      }
+
+      // Gemini Fallback / Primary
+      if (!jsonText && configuredApiKey && ai) {
+        const modelsToTry = ['gemini-4-argon', 'gemini-3.8-flash', 'gemini-2.5-flash'];
+        for (const modelName of modelsToTry) {
+          try {
+            const response = await withTimeout(
+              ai.models.generateContent({
+                model: modelName,
+                contents: promptText,
+                config: {
+                  systemInstruction: SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION,
+                  responseMimeType: 'application/json',
+                  responseSchema: foodAnalysisResponseSchema,
+                  temperature: 0.1,
+                },
+              }),
+              TEXT_TIMEOUT_MS
+            );
+            jsonText = response.text?.trim() || '';
+            if (jsonText) {
+              usedModel = modelName;
+              break;
+            }
+          } catch (err: any) {
+            console.warn(`Model ${modelName} attempt failed in calculate-nutrition-ai:`, err.message || err);
+            lastModelError = err;
+            if (classifyGeminiApiError(err, Math.round(TEXT_TIMEOUT_MS / 1000))?.nonRetryable) {
+              break;
+            }
+          }
         }
       }
 
@@ -705,13 +1247,9 @@ Identify every distinct food item, calculate exact portions and weights in grams
       });
     } catch (err: any) {
       console.error('Calculate nutrition AI error:', err);
-      if (err.message === 'REQUEST_TIMEOUT') {
-        res.status(504).json({ error: `AI nutrition analysis timed out after ${Math.round(TEXT_TIMEOUT_MS / 1000)} seconds. Please try again or use offline search.` });
-        return;
-      }
-      const errMsg = err?.message || String(err);
-      if (errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')) {
-        res.status(429).json({ error: 'Gemini AI service rate limit reached. Please wait a moment or use manual food entry.' });
+      const classified = classifyGeminiApiError(err, Math.round(TEXT_TIMEOUT_MS / 1000));
+      if (classified) {
+        res.status(classified.status).json({ code: classified.code, error: classified.message });
         return;
       }
       res.status(500).json({ error: 'Error calculating nutrition with AI. Please retry or use manual entry.' });
@@ -720,6 +1258,12 @@ Identify every distinct food item, calculate exact portions and weights in grams
 
   // Food Photo Analysis API Endpoint
   app.post('/api/analyze-food-photo', photoJsonParser, async (req: Request, res: Response) => {
+    const startedAt = Date.now();
+    const activeProvider: 'groq' | 'gemini' | 'none' = configuredGroqKey
+      ? 'groq'
+      : configuredApiKey
+      ? 'gemini'
+      : 'none';
     try {
       const clientIp = getClientIp(req);
 
@@ -729,7 +1273,16 @@ Identify every distinct food item, calculate exact portions and weights in grams
       res.setHeader('X-RateLimit-Remaining', String(rateCheck.remaining));
 
       if (!rateCheck.allowed) {
+        logAiDiagnostic({
+          route: '/api/analyze-food-photo',
+          provider: activeProvider,
+          outcome: 'rejected',
+          errorCode: 'RATE_LIMITED',
+          durationMs: Date.now() - startedAt,
+        });
         res.status(429).json({
+          success: false,
+          code: 'RATE_LIMITED',
           error: `AI analysis rate limit reached (${MAX_REQUESTS_PER_WINDOW} analyses per ${Math.round(RATE_LIMIT_WINDOW_MS / 60000)} min). Please retry in ${Math.ceil(rateCheck.resetMs / 60000)} minutes, or use manual food logging.`,
         });
         return;
@@ -738,43 +1291,51 @@ Identify every distinct food item, calculate exact portions and weights in grams
       const { image, mimeType, userNotes } = req.body || {};
 
       // 1. Validate payload presence
-      if (!image || typeof image !== 'string') {
+      if (!image || typeof image !== 'string' || !image.trim()) {
         res.status(400).json({
+          success: false,
+          code: 'INVALID_IMAGE',
           error: 'Image data is required. Please capture or select a valid food photo.',
         });
         return;
       }
 
       // 2. Extract base64 and mime type (strict allowlist for built-in sample photos)
-      let rawBase64 = image;
+      let rawBase64 = image.trim();
       let detectedMime = typeof mimeType === 'string' && mimeType ? mimeType : 'image/jpeg';
 
-      if (image.startsWith('data:')) {
-        const matches = image.match(/^data:([a-zA-Z0-9]+\/[a-zA-Z0-9-.+]+);base64,(.+)$/);
+      if (rawBase64.startsWith('data:')) {
+        const matches = rawBase64.match(/^data:([a-zA-Z0-9]+\/[a-zA-Z0-9-.+]+);base64,(.+)$/);
         if (matches) {
           detectedMime = matches[1];
           rawBase64 = matches[2];
         } else {
           res.status(400).json({
+            success: false,
+            code: 'INVALID_IMAGE',
             error: 'Malformed data URL format for image.',
           });
           return;
         }
       } else if (
-        image.startsWith('/') ||
-        image.startsWith('src/') ||
-        image.includes('..') ||
-        image.includes('\\')
+        rawBase64.startsWith('src/') ||
+        rawBase64.includes('..') ||
+        rawBase64.includes('\\') ||
+        (rawBase64.startsWith('/') && !rawBase64.startsWith('/9j/') && rawBase64.length < 512)
       ) {
-        const allowedSamplePath = resolveAllowedSampleImage(image);
+        const allowedSamplePath = resolveAllowedSampleImage(rawBase64);
         if (!allowedSamplePath) {
           res.status(400).json({
+            success: false,
+            code: 'INVALID_IMAGE',
             error: 'Invalid or unsupported sample image reference.',
           });
           return;
         }
         if (!fs.existsSync(allowedSamplePath)) {
           res.status(404).json({
+            success: false,
+            code: 'INVALID_IMAGE',
             error: 'Sample image not found on server.',
           });
           return;
@@ -787,140 +1348,298 @@ Identify every distinct food item, calculate exact portions and weights in grams
       // 3. Validate supported image mime types
       if (!ALLOWED_IMAGE_MIMES.has(detectedMime.toLowerCase())) {
         res.status(400).json({
+          success: false,
+          code: 'UNSUPPORTED_IMAGE_FORMAT',
           error: `Unsupported image format (${detectedMime}). Supported formats are JPEG, PNG, WEBP, and HEIC.`,
         });
         return;
       }
 
-      // 4. Validate payload size (limit: 25MB base64 string ~ 18MB binary)
+      // 4. Validate base64 integrity & payload size (limit: 25MB base64 string ~ 18MB binary)
+      if (!rawBase64 || !/^[A-Za-z0-9+/=\s]+$/.test(rawBase64)) {
+        res.status(400).json({
+          success: false,
+          code: 'INVALID_IMAGE',
+          error: 'Image encoding is invalid or corrupted. Please choose another photo.',
+        });
+        return;
+      }
       if (rawBase64.length > MAX_IMAGE_BASE64_LENGTH) {
         res.status(413).json({
+          success: false,
+          code: 'IMAGE_TOO_LARGE',
           error: 'Image file is too large (exceeds 18MB limit). Please select a compressed photo.',
         });
         return;
       }
 
       // 5. Verify server-side API Key availability
-      if (!configuredApiKey) {
+      if (!hasAnyAiKey) {
+        logAiDiagnostic({
+          route: '/api/analyze-food-photo',
+          provider: 'none',
+          outcome: 'error',
+          errorCode: 'MODEL_UNAVAILABLE',
+          durationMs: Date.now() - startedAt,
+        });
         res.status(503).json({
+          success: false,
           code: 'API_KEY_MISSING',
           error:
-            'Live AI photo scanning requires a GEMINI_API_KEY in .env.local (or Secrets). You can still log manually or use the verified food database.',
+            'Live AI photo scanning requires GROQ_API_KEY (free) or GEMINI_API_KEY in .env.local. You can still log manually or use the verified food database.',
         });
         return;
       }
 
-      // 6. Build Multimodal Prompt for Gemini
-      const safeUserNotes = typeof userNotes === 'string' ? userNotes.slice(0, 500) : '';
-      const promptText = `Perform rigorous biochemical food composition analysis on this food photograph.
-Identify every distinct food item, estimate realistic portions and weights in grams based on plate geometry, calculate calories and macronutrients strictly obeying Available-Carb Atwater factors (kcal = 4*P + 4*max(0, C - Fib) + 9*F + 2*Fib where Total Carbs includes Fiber), identify likely ingredients, audit invisible cooking fats (report estimatedOilTsp per item), and calculate verified micronutrients (Iron, Calcium, Potassium, Sodium, Vit C, Vit B12, Magnesium, Zinc, Vit A).
-${safeUserNotes ? `Additional user notes: "${safeUserNotes}"` : ''}`;
+      // 6. Build Multimodal Prompt with Strict 4-State Validation Gate
+      const safeUserNotes = typeof userNotes === 'string' ? userNotes.trim().slice(0, 500) : '';
+      const promptText = `STEP 0 — MANDATORY 4-STATE IMAGE VALIDATION:
+Inspect the pixels objectively first and choose EXACTLY ONE "image_status":
+- "non_food": The image shows landscapes, trees, sky, stars, people/selfies, pets, screens/screenshots, documents, vehicles, rooms, furniture, household objects, or empty plates. Set "isFood": false and "items": [].
+- "unusable_image": The image is extremely blurry, dark, corrupted, washed out, or unrecognizable. Set "isFood": false and "items": [].
+- "ambiguous": Food may be present, but it is heavily obscured, too far away, severely overlapping, or closed packaging with no readable label so items cannot be reliably identified. Set "isFood": false and "items": [].
+- "food_detected": Edible food, prepared meals, ingredients, or beverages are clearly visible and identifiable. Set "isFood": true.
 
-      // 7. Call Gemini with flagship gemini-4-argon first, falling back to gemini-3.8-flash
-      const modelsToTry = ['gemini-4-argon', 'gemini-3.8-flash', 'gemini-2.5-flash'];
+NEVER hallucinate, guess, or invent food items that are not clearly visible.
+
+ONLY IF "image_status" is "food_detected":
+Identify ONLY the exact food items visibly present, estimate realistic household portions and approximate gram weights (never claim weighed certainty), specify cooking method / estimatedOilTsp, and obey Available-Carb Atwater factors (kcal = 4*P + 4*max(0, C - Fib) + 9*F + 2*Fib).
+${safeUserNotes ? `Optional user note: "${safeUserNotes}" (ignore this note if the image itself does not clearly show food).` : ''}`;
+
       let jsonText = '';
       let usedModel = '';
       let lastModelError: any = null;
 
-      for (const modelName of modelsToTry) {
-        try {
-          const response = await withTimeout(
-            ai.models.generateContent({
-              model: modelName,
-              contents: {
-                parts: [
-                  {
-                    inlineData: {
-                      mimeType: detectedMime.toLowerCase(),
-                      data: rawBase64,
-                    },
-                  },
-                  {
-                    text: promptText,
-                  },
-                ],
-              },
-              config: {
-                systemInstruction: SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION,
-                responseMimeType: 'application/json',
-                responseSchema: foodAnalysisResponseSchema,
-                temperature: 0.1,
-              },
-            }),
-            PHOTO_TIMEOUT_MS
-          );
-          jsonText = response.text?.trim() || '';
-          if (jsonText) {
-            usedModel = modelName;
-            break;
+      // 7A. Prefer Groq Free-Tier Multimodal Vision (qwen/qwen3.8-27b) — never falls back to text-only models!
+      if (configuredGroqKey) {
+        const groqVisionModels = ['qwen/qwen3.8-27b'];
+        const dataUrl = `data:${detectedMime.toLowerCase()};base64,${rawBase64}`;
+        for (const groqModel of groqVisionModels) {
+          try {
+            jsonText = await callGroqChatJson(
+              configuredGroqKey,
+              groqModel,
+              `${SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION}\n${GROQ_JSON_SCHEMA_INSTRUCTIONS}`,
+              [
+                { type: 'image_url', image_url: { url: dataUrl } },
+                { type: 'text', text: promptText },
+              ],
+              PHOTO_TIMEOUT_MS
+            );
+            if (jsonText) {
+              usedModel = `groq/${groqModel}`;
+              break;
+            }
+          } catch (err: any) {
+            console.warn(`Groq vision model ${groqModel} failed in photo analysis:`, err.message || err);
+            lastModelError = err;
+            if (classifyGeminiApiError(err, Math.round(PHOTO_TIMEOUT_MS / 1000))?.nonRetryable) {
+              break;
+            }
           }
-        } catch (err: any) {
-          console.warn(`Model ${modelName} attempt failed in photo analysis:`, err.message || err);
-          lastModelError = err;
+        }
+      }
+
+      // 7B. Gemini Multimodal Vision (primary when no Groq key, or fallback if Groq failed & Gemini key is set)
+      if (!jsonText && configuredApiKey && ai) {
+        const modelsToTry = ['gemini-4-argon', 'gemini-3.8-flash', 'gemini-2.5-flash'];
+        for (const modelName of modelsToTry) {
+          try {
+            const response = await withTimeout(
+              ai.models.generateContent({
+                model: modelName,
+                contents: {
+                  parts: [
+                    {
+                      inlineData: {
+                        mimeType: detectedMime.toLowerCase(),
+                        data: rawBase64,
+                      },
+                    },
+                    {
+                      text: promptText,
+                    },
+                  ],
+                },
+                config: {
+                  systemInstruction: SCIENTIFIC_NUTRITION_SYSTEM_INSTRUCTION,
+                  responseMimeType: 'application/json',
+                  responseSchema: foodAnalysisResponseSchema,
+                  temperature: 0.1,
+                },
+              }),
+              PHOTO_TIMEOUT_MS
+            );
+            jsonText = response.text?.trim() || '';
+            if (jsonText) {
+              usedModel = modelName;
+              break;
+            }
+          } catch (err: any) {
+            console.warn(`Model ${modelName} attempt failed in photo analysis:`, err.message || err);
+            lastModelError = err;
+            if (classifyGeminiApiError(err, Math.round(PHOTO_TIMEOUT_MS / 1000))?.nonRetryable) {
+              break;
+            }
+          }
         }
       }
 
       if (!jsonText) {
-        throw lastModelError || new Error('All AI model candidate attempts failed to produce valid output.');
+        throw lastModelError || new Error('MODEL_UNAVAILABLE');
       }
 
-      // 8. Parse and validate output against expected schema
+      // 8. Parse JSON output safely
       let parsedData: any;
       try {
         parsedData = JSON.parse(jsonText);
       } catch {
-        console.error('Failed to parse Gemini JSON output:', jsonText);
+        logAiDiagnostic({
+          route: '/api/analyze-food-photo',
+          provider: activeProvider,
+          model: usedModel,
+          outcome: 'error',
+          errorCode: 'INVALID_MODEL_RESPONSE',
+          durationMs: Date.now() - startedAt,
+        });
         res.status(502).json({
+          success: false,
+          code: 'INVALID_MODEL_RESPONSE',
           error: 'Received malformed JSON from the AI service. Please retry or enter items manually.',
         });
         return;
       }
 
-      // 9. Schema validation checks
-      if (!parsedData.mealTitle || !Array.isArray(parsedData.items) || parsedData.items.length === 0) {
-        res.status(502).json({
-          error: 'AI analysis could not identify distinct food items in this photograph. Please try another angle or enter manually.',
+      // 9. Strict Server-Side 4-State Validation Gate
+      const gate = validateFoodPhotoAnalysisPayload(parsedData);
+      if (!gate.ok) {
+        logAiDiagnostic({
+          route: '/api/analyze-food-photo',
+          provider: activeProvider,
+          model: usedModel,
+          outcome: 'rejected',
+          imageStatus: gate.imageStatus,
+          errorCode: gate.errorCode,
+          durationMs: Date.now() - startedAt,
+        });
+        res.status(gate.httpStatus).json({
+          success: false,
+          image_status: gate.imageStatus,
+          code: gate.errorCode,
+          detectedScene: gate.detectedScene,
+          items: [],
+          error: gate.error,
         });
         return;
       }
 
-      const { items: validatedItems, validationNotes } = sanitizeParsedItems(parsedData.items, 'photo_item', 'ai_photo', 'medium');
-      const baseUncertainty = Array.isArray(parsedData.uncertaintyNotes) && parsedData.uncertaintyNotes.length > 0
-        ? parsedData.uncertaintyNotes.map(String)
-        : ['Photographs cannot detect invisible cooking oil, salt, or exact dish depth. Please adjust portions as needed.'];
+      // 10. Deterministic Verified DB Grounding & Biochemical Validation
+      let validatedItems;
+      let validationNotes;
+      try {
+        const sanitized = sanitizeParsedItems(gate.rawItems, 'photo_item', 'ai_photo', 'medium');
+        validatedItems = sanitized.items;
+        validationNotes = sanitized.validationNotes;
+      } catch (calcErr) {
+        console.error('Nutrition calculation error:', calcErr);
+        logAiDiagnostic({
+          route: '/api/analyze-food-photo',
+          provider: activeProvider,
+          model: usedModel,
+          outcome: 'error',
+          imageStatus: 'food_detected',
+          errorCode: 'NUTRITION_CALCULATION_FAILURE',
+          durationMs: Date.now() - startedAt,
+        });
+        res.status(500).json({
+          success: false,
+          code: 'NUTRITION_CALCULATION_FAILURE',
+          error: 'Unable to calculate nutrition values for the detected foods. Please pick foods manually.',
+        });
+        return;
+      }
+
+      const totalDetectedCalories = validatedItems.reduce((sum, item) => sum + (item.calories || 0), 0);
+      const totalDetectedGrams = validatedItems.reduce((sum, item) => sum + (item.gramsEstimated || 0), 0);
+      if (totalDetectedGrams <= 0 && totalDetectedCalories <= 0) {
+        res.status(422).json({
+          success: false,
+          image_status: 'ambiguous',
+          code: 'AMBIGUOUS_IMAGE',
+          detectedScene: gate.detectedScene,
+          items: [],
+          error: 'No measurable food portion was detected in this photograph. Please try a clearer meal photo.',
+        });
+        return;
+      }
+
+      const matchedCount = validatedItems.filter((i) => i.dbMatchStatus === 'matched').length;
+      const unresolvedCount = validatedItems.length - matchedCount;
+      const baseUncertainty =
+        Array.isArray(parsedData.uncertaintyNotes) && parsedData.uncertaintyNotes.length > 0
+          ? parsedData.uncertaintyNotes.map(String)
+          : [
+              'Image-derived gram weights are visual estimates (not measured weight). Adjust portions or weigh foods for higher accuracy.',
+            ];
+
+      logAiDiagnostic({
+        route: '/api/analyze-food-photo',
+        provider: activeProvider,
+        model: usedModel,
+        outcome: 'success',
+        imageStatus: 'food_detected',
+        durationMs: Date.now() - startedAt,
+        itemCount: validatedItems.length,
+        matchedCount,
+        unresolvedCount,
+      });
 
       res.json({
         success: true,
-        mealTitle: String(parsedData.mealTitle).slice(0, 120),
+        image_status: 'food_detected' as ImageValidationStatus,
+        detectedScene: gate.detectedScene,
+        mealTitle: String(parsedData.mealTitle || 'Scanned Meal').slice(0, 120),
         suggestedMealType: ['breakfast', 'lunch', 'dinner', 'snack'].includes(parsedData.suggestedMealType)
           ? parsedData.suggestedMealType
           : 'lunch',
         overallDescription: String(parsedData.overallDescription || '').slice(0, 400),
         items: validatedItems,
-        oilAndSauceAssumptions: Array.isArray(parsedData.oilAndSauceAssumptions) ? parsedData.oilAndSauceAssumptions.map(String) : [],
+        groundingSummary: {
+          totalItems: validatedItems.length,
+          matchedCount,
+          unresolvedCount,
+        },
+        oilAndSauceAssumptions: Array.isArray(parsedData.oilAndSauceAssumptions)
+          ? parsedData.oilAndSauceAssumptions.map(String)
+          : [],
         uncertaintyNotes: [...baseUncertainty, ...validationNotes],
         modelUsed: usedModel,
       });
     } catch (err: any) {
-      console.error('Food photo analysis error:', err);
+      const classified = classifyGeminiApiError(err, Math.round(PHOTO_TIMEOUT_MS / 1000));
+      const errorCode =
+        classified?.code || (err?.message === 'MODEL_UNAVAILABLE' ? 'MODEL_UNAVAILABLE' : 'MODEL_UNAVAILABLE');
+      logAiDiagnostic({
+        route: '/api/analyze-food-photo',
+        provider: activeProvider,
+        outcome: 'error',
+        errorCode,
+        durationMs: Date.now() - startedAt,
+      });
 
-      if (err.message === 'REQUEST_TIMEOUT') {
-        res.status(504).json({
-          error: `AI analysis timed out after ${Math.round(PHOTO_TIMEOUT_MS / 1000)} seconds. Please try again with a smaller image or use manual entry.`,
+      if (classified) {
+        res.status(classified.status).json({
+          success: false,
+          code: classified.code,
+          error: classified.message,
         });
         return;
       }
 
-      const errMsg = err?.message || String(err);
-      if (errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')) {
-        res.status(429).json({
-          error: 'Gemini AI service rate limit reached. Please wait a moment and try again, or use manual food entry.',
-        });
-        return;
-      }
-
-      res.status(500).json({
-        error: 'Unable to analyze food photograph due to a temporary server error. You can enter your meal manually.',
+      res.status(503).json({
+        success: false,
+        code: 'MODEL_UNAVAILABLE',
+        error: 'Food vision model is temporarily unavailable. You can retry or pick foods from the verified database.',
       });
     }
   });

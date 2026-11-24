@@ -44,6 +44,7 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
   const [notes, setNotes] = useState(meal.notes || '');
   const [uncertaintyNotes, setUncertaintyNotes] = useState<string[]>(meal.uncertaintyNotes || []);
   const [showAddPicker, setShowAddPicker] = useState(false);
+  const [replacingItemId, setReplacingItemId] = useState<string | null>(null);
   const [pickerSearch, setPickerSearch] = useState('');
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editGramsVal, setEditGramsVal] = useState<string>('');
@@ -65,7 +66,10 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
     }
   };
 
-  const totals = calculateMealTotals(items);
+  const hasUnresolvedItems = items.some(
+    (it) => it.dbMatchStatus === 'unresolved' && it.requiresConfirmation
+  );
+  const totals = calculateMealTotals(items, { excludeUnresolved: true });
 
   const handleUpdateItemQuantity = (id: string, delta: number) => {
     setItems(
@@ -88,14 +92,19 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
 
   const handleAddFoodToMeal = (entry: FoodCompositionEntry) => {
     const newItem = buildFoodItemFromDatabaseEntry(entry, {
-      id: 'fi_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 5),
+      id: replacingItemId || 'fi_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 5),
       grams: entry.grams,
       quantity: 1,
       unit: 'portion',
       source: 'verified_db',
       confidence: 'medium',
     });
-    setItems([...items, newItem]);
+    if (replacingItemId) {
+      setItems((prev) => prev.map((it) => (it.id === replacingItemId ? newItem : it)));
+      setReplacingItemId(null);
+    } else {
+      setItems([...items, newItem]);
+    }
     if (entry.preparationAssumption) {
       setUncertaintyNotes((prev) => [...prev, `${entry.name}: ${entry.preparationAssumption}`]);
     }
@@ -247,7 +256,10 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
           </h2>
           <button
             type="button"
-            onClick={() => setShowAddPicker(!showAddPicker)}
+            onClick={() => {
+              setReplacingItemId(null);
+              setShowAddPicker(!showAddPicker);
+            }}
             className="flex items-center gap-1 text-xs font-semibold text-accent-text px-2.5 py-1.5 rounded-lg bg-accent-soft hover:opacity-90 cursor-pointer transition"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -320,6 +332,20 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
 
                 {/* Controls */}
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplacingItemId(item.id);
+                      setShowAddPicker(true);
+                      setPickerSearch('');
+                    }}
+                    className="px-2 py-1.5 rounded-lg border border-line bg-card text-[10px] font-semibold text-ink-muted hover:text-ink transition cursor-pointer"
+                    title="Replace with another verified food"
+                    aria-label={`Replace ${item.name}`}
+                  >
+                    Replace
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -488,7 +514,7 @@ export const MealReviewScreen: React.FC<MealReviewScreenProps> = ({
         <button
           type="button"
           onClick={handleSaveChanges}
-          disabled={items.length === 0}
+          disabled={items.length === 0 || hasUnresolvedItems}
           className="w-full sm:w-1/2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white font-semibold text-xs active:scale-[0.98] transition shadow-xs min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <Check className="w-4 h-4" />

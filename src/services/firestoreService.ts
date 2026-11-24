@@ -140,11 +140,76 @@ export function subscribeFoodLogs(
   );
 }
 
+/**
+ * Persistence-boundary validation for MealEntry records.
+ * Prevents rejected/non-food scan outputs, empty meals, unconfirmed unresolved AI items,
+ * and raw base64 images from ever being persisted to the diary.
+ */
+export function validateMealForPersistence(meal: MealEntry): { valid: boolean; reason?: string } {
+  if (!meal || typeof meal !== 'object') {
+    return { valid: false, reason: 'Meal payload is missing.' };
+  }
+  if (
+    meal.imageValidationStatus &&
+    meal.imageValidationStatus !== 'food_detected'
+  ) {
+    return {
+      valid: false,
+      reason: `Cannot persist meal with non-food or unresolved image status (${meal.imageValidationStatus}).`,
+    };
+  }
+  if (!Array.isArray(meal.foodItems) || meal.foodItems.length === 0) {
+    return { valid: false, reason: 'Meal must contain at least one confirmed food item.' };
+  }
+  const unresolvedPending = meal.foodItems.filter(
+    (item) => item.dbMatchStatus === 'unresolved' && item.requiresConfirmation
+  );
+  if (unresolvedPending.length > 0) {
+    return {
+      valid: false,
+      reason: `Meal contains ${unresolvedPending.length} unresolved food item(s) requiring user confirmation or database matching before saving.`,
+    };
+  }
+  if (
+    !Number.isFinite(meal.totalCalories) ||
+    meal.totalCalories < 0 ||
+    !Number.isFinite(meal.totalProtein) ||
+    meal.totalProtein < 0 ||
+    !Number.isFinite(meal.totalCarbs) ||
+    meal.totalCarbs < 0 ||
+    !Number.isFinite(meal.totalFat) ||
+    meal.totalFat < 0
+  ) {
+    return { valid: false, reason: 'Meal totals contain invalid or negative nutrition values.' };
+  }
+  return { valid: true };
+}
+
+/**
+ * Strips any raw base64 photo data URL defensively before persistence (Zero Raw Image Retention).
+ */
+export function sanitizeMealForPersistence(meal: MealEntry): MealEntry {
+  const { photoUrl, ...rest } = meal;
+  const safePhotoUrl =
+    typeof photoUrl === 'string' && photoUrl.startsWith('data:') ? undefined : photoUrl;
+  return {
+    ...rest,
+    ...(safePhotoUrl ? { photoUrl: safePhotoUrl } : {}),
+  };
+}
+
 export async function addFoodLogToFirestore(userId: string, meal: MealEntry): Promise<void> {
-  const path = `users/${userId}/food_logs/${meal.id}`;
+  const check = validateMealForPersistence(meal);
+  if (!check.valid) {
+    throw new Error(check.reason || 'Invalid meal payload rejected before persistence.');
+  }
+  const safeMeal = sanitizeMealForPersistence(meal);
+  const docId = safeMeal.idempotencyKey || safeMeal.id;
+  const path = `users/${userId}/food_logs/${docId}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'food_logs', meal.id), cleanForFirestore({
-      ...meal,
+    await setDoc(doc(db, 'users', userId, 'food_logs', docId), cleanForFirestore({
+      ...safeMeal,
+      id: docId,
       userId,
     }));
   } catch (error) {
@@ -153,10 +218,15 @@ export async function addFoodLogToFirestore(userId: string, meal: MealEntry): Pr
 }
 
 export async function updateFoodLogInFirestore(userId: string, meal: MealEntry): Promise<void> {
-  const path = `users/${userId}/food_logs/${meal.id}`;
+  const check = validateMealForPersistence(meal);
+  if (!check.valid) {
+    throw new Error(check.reason || 'Invalid meal update rejected before persistence.');
+  }
+  const safeMeal = sanitizeMealForPersistence(meal);
+  const path = `users/${userId}/food_logs/${safeMeal.id}`;
   try {
-    await setDoc(doc(db, 'users', userId, 'food_logs', meal.id), cleanForFirestore({
-      ...meal,
+    await setDoc(doc(db, 'users', userId, 'food_logs', safeMeal.id), cleanForFirestore({
+      ...safeMeal,
       userId,
     }), { merge: true });
   } catch (error) {

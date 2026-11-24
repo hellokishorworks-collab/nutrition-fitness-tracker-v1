@@ -109,6 +109,9 @@ describe('Express API routes', () => {
           }
           return {
             text: JSON.stringify({
+              image_status: 'food_detected',
+              isFood: true,
+              detectedScene: 'Bowl of steamed white rice and a custom dragonfruit bowl',
               mealTitle: 'Dal Bhat & Fusion Bowl',
               suggestedMealType: 'lunch',
               overallDescription: 'Steamed white rice and a custom bowl',
@@ -166,10 +169,14 @@ describe('Express API routes', () => {
     expect(body.items[0].isDbGrounded).toBe(true);
     expect(body.items[0].matchedDatabaseId).toBe('db_rice');
     expect(body.items[0].calories).toBeLessThan(210);
-    // Item 1: Custom dish negative fat clamped to 0 & calories reconciled to Atwater (5*4 + 16*4 + 0 + 4*2 = 92)
+    // Item 1: Custom dish negative fat clamped to 0, reconciled to Atwater, flagged unresolved, and stripped of unverified micronutrients
     expect(body.items[1].isDbGrounded).toBe(false);
+    expect(body.items[1].dbMatchStatus).toBe('unresolved');
+    expect(body.items[1].requiresConfirmation).toBe(true);
+    expect(body.items[1].micronutrients).toBeUndefined();
     expect(body.items[1].fat).toBe(0);
     expect(body.items[1].calories).toBe(92);
+    expect(body.groundingSummary).toEqual({ totalItems: 2, matchedCount: 1, unresolvedCount: 1 });
     expect(body.uncertaintyNotes.some((n: string) => n.includes('reconciled calories'))).toBe(true);
   });
 
@@ -234,5 +241,139 @@ describe('Express API routes', () => {
       body: JSON.stringify({ text: 'Dal bhat tarkari' }),
     });
     expect(res.status).toBe(504);
+  });
+
+  it('short-circuits and returns HTTP 403 BILLING_REQUIRED when Gemini rejects free-tier access', async () => {
+    let calls = 0;
+    const billingAi: AiClientLike = {
+      models: {
+        generateContent: async () => {
+          calls++;
+          throw new Error(
+            '{"error":{"code":403,"message":"The Gemini API free tier is not available for this project. To use the Gemini API, please set up billing."}}'
+          );
+        },
+      },
+    };
+    const baseUrl = await startTestServer({ apiKey: 'test-key', aiClient: billingAi });
+
+    const res = await fetch(`${baseUrl}/api/analyze-food-photo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==' }),
+    });
+    expect(res.status).toBe(403);
+    expect(calls).toBe(1);
+    const body = await res.json();
+    expect(body.code).toBe('BILLING_REQUIRED');
+  });
+
+  it('rejects non-food photos with HTTP 422 NOT_FOOD_IMAGE instead of hallucinating calories', async () => {
+    const nonFoodAi: AiClientLike = {
+      models: {
+        generateContent: async () => ({
+          text: JSON.stringify({
+            isFood: false,
+            detectedScene: 'Autumn trees under a starry night sky',
+            nonFoodReason: 'This image shows trees and a starry night sky, not food or beverages.',
+            mealTitle: '',
+            suggestedMealType: 'snack',
+            overallDescription: 'Night sky with trees',
+            items: [],
+            oilAndSauceAssumptions: [],
+            uncertaintyNotes: [],
+          }),
+        }),
+      },
+    };
+    const baseUrl = await startTestServer({ apiKey: 'test-key', aiClient: nonFoodAi });
+
+    const res = await fetch(`${baseUrl}/api/analyze-food-photo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==' }),
+    });
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.success).toBe(false);
+    expect(body.code).toBe('NOT_FOOD_IMAGE');
+    expect(body.items).toEqual([]);
+    expect(body.error).toContain('trees');
+  });
+
+  it('handles ambiguous, unusable_image, contradictory flags, and missing classification strictly', async () => {
+    const scenarios = [
+      {
+        payload: {
+          image_status: 'ambiguous',
+          isFood: false,
+          detectedScene: 'Closed takeout box with no visible food',
+          items: [],
+        },
+        expectedStatus: 422,
+        expectedCode: 'AMBIGUOUS_IMAGE',
+      },
+      {
+        payload: {
+          image_status: 'unusable_image',
+          isFood: false,
+          detectedScene: 'Severely motion-blurred dark frame',
+          items: [],
+        },
+        expectedStatus: 422,
+        expectedCode: 'UNUSABLE_IMAGE',
+      },
+      {
+        // Contradiction: isFood=false with image_status=food_detected and fabricated items
+        payload: {
+          image_status: 'food_detected',
+          isFood: false,
+          detectedScene: 'Empty table',
+          items: [{ name: 'White Rice', gramsEstimated: 150, calories: 195, protein: 4, carbs: 43, fat: 0.5, fiber: 0.6 }],
+        },
+        expectedStatus: 422,
+        expectedCode: 'NOT_FOOD_IMAGE',
+      },
+      {
+        // Contradiction: isFood=true while image_status=non_food
+        payload: {
+          image_status: 'non_food',
+          isFood: true,
+          detectedScene: 'Cat sleeping on sofa',
+          items: [{ name: 'Rice', gramsEstimated: 100, calories: 130, protein: 2.7, carbs: 28, fat: 0.3, fiber: 0.4 }],
+        },
+        expectedStatus: 422,
+        expectedCode: 'NOT_FOOD_IMAGE',
+      },
+      {
+        // Missing classification completely (no image_status and no isFood)
+        payload: {
+          mealTitle: 'Mystery Plate',
+          items: [{ name: 'White Rice', gramsEstimated: 150, calories: 195, protein: 4, carbs: 43, fat: 0.5, fiber: 0.6 }],
+        },
+        expectedStatus: 502,
+        expectedCode: 'INVALID_MODEL_RESPONSE',
+      },
+    ];
+
+    for (const sc of scenarios) {
+      const mockAi: AiClientLike = {
+        models: { generateContent: async () => ({ text: JSON.stringify(sc.payload) }) },
+      };
+      const baseUrl = await startTestServer({ apiKey: 'test-key', aiClient: mockAi });
+      const res = await fetch(`${baseUrl}/api/analyze-food-photo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==' }),
+      });
+      expect(res.status).toBe(sc.expectedStatus);
+      const body = await res.json();
+      expect(body.success).toBe(false);
+      expect(body.code).toBe(sc.expectedCode);
+      expect(body.items ?? []).toEqual([]);
+      // Clean up server before next iteration
+      await new Promise<void>((resolve) => activeServer!.close(() => resolve()));
+      activeServer = null;
+    }
   });
 });

@@ -15,6 +15,8 @@ import {
   addFoodLogToFirestore,
   updateFoodLogInFirestore,
   deleteFoodLogFromFirestore,
+  validateMealForPersistence,
+  sanitizeMealForPersistence,
   subscribeWaterLogs,
   addWaterLogToFirestore,
   updateWaterLogInFirestore,
@@ -358,20 +360,48 @@ export default function App() {
     showToast('Loaded demonstration dataset');
   };
 
-  // Meal Handlers
+  const inFlightMealKeysRef = useRef<Set<string>>(new Set());
+
+  // Meal Handlers (with persistence validation & idempotent duplicate-save protection)
   const handleSaveMeal = async (newMeal: MealEntry) => {
-    if (currentUser) {
-      try {
-        await addFoodLogToFirestore(currentUser.uid, newMeal);
-        showToast(`Saved to Firestore: "${newMeal.title}"`);
-      } catch (err) {
-        setFirestoreError('Failed to write meal to Firestore.');
-      }
-    } else {
-      setMeals([newMeal, ...meals]);
-      showToast(`Logged "${newMeal.title}" to ${newMeal.date}`);
+    const check = validateMealForPersistence(newMeal);
+    if (!check.valid) {
+      showToast(check.reason || 'Meal cannot be saved until unresolved items are confirmed.');
+      return;
     }
-    navigateToTab('today');
+
+    const safeMeal = sanitizeMealForPersistence(newMeal);
+    const dedupeKey = safeMeal.idempotencyKey || safeMeal.id;
+    if (inFlightMealKeysRef.current.has(dedupeKey)) {
+      return;
+    }
+    inFlightMealKeysRef.current.add(dedupeKey);
+
+    try {
+      if (currentUser) {
+        try {
+          await addFoodLogToFirestore(currentUser.uid, safeMeal);
+          showToast(`Saved to Firestore: "${safeMeal.title}"`);
+        } catch (err) {
+          setFirestoreError('Failed to write meal to Firestore.');
+          return;
+        }
+      } else {
+        setMeals((prev) => {
+          const exists = prev.some(
+            (m) =>
+              m.id === dedupeKey ||
+              (safeMeal.idempotencyKey && m.idempotencyKey === safeMeal.idempotencyKey)
+          );
+          if (exists) return prev;
+          return [{ ...safeMeal, id: dedupeKey }, ...prev];
+        });
+        showToast(`Logged "${safeMeal.title}" to ${safeMeal.date}`);
+      }
+      navigateToTab('today');
+    } finally {
+      inFlightMealKeysRef.current.delete(dedupeKey);
+    }
   };
 
   const handleUpdateMeal = async (updatedMeal: MealEntry) => {

@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { MealEntry, MealType, FoodItem } from '../../types';
+import React, { useState, useEffect, useRef } from 'react';
+import { MealEntry, MealType, FoodItem, ImageValidationStatus } from '../../types';
 import {
   calculateMealTotals,
   COMMON_FOOD_DATABASE,
@@ -75,18 +75,23 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
-  const [isKeyMissingError, setIsKeyMissingError] = useState<boolean>(false);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [demoFallbackNotice, setDemoFallbackNotice] = useState<string | null>(null);
   const [analysisCompleted, setAnalysisCompleted] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [imageLoadFailed, setImageLoadFailed] = useState<boolean>(false);
   const [showMicros, setShowMicros] = useState<boolean>(false);
   const [showAddPicker, setShowAddPicker] = useState<boolean>(false);
+  const [replacingItemId, setReplacingItemId] = useState<string | null>(null);
   const [pickerSearch, setPickerSearch] = useState<string>('');
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editGramsVal, setEditGramsVal] = useState<string>('');
   const [oilAdjustmentTsp, setOilAdjustmentTsp] = useState<number>(0);
   const [retryCount, setRetryCount] = useState<number>(0);
+  const [imageStatus, setImageStatus] = useState<ImageValidationStatus | null>(null);
+  const sessionIdempotencyKeyRef = useRef<string>(
+    `meal_photo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+  );
 
   const previewUrl = resolvePreviewImageSrc(photoSrc);
   const apiImagePayload = resolveApiImagePayload(photoSrc);
@@ -94,6 +99,7 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
 
   useEffect(() => {
     setImageLoadFailed(false);
+    sessionIdempotencyKeyRef.current = `meal_photo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   }, [photoSrc]);
 
   // 1. Analyze Photograph via Express Gemini Endpoint
@@ -103,7 +109,7 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
     async function analyzePhoto() {
       setIsLoading(true);
       setAnalysisError(null);
-      setIsKeyMissingError(false);
+      setErrorCode(null);
       setDemoFallbackNotice(null);
       setAnalysisCompleted(false);
 
@@ -113,7 +119,6 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             image: apiImagePayload,
-            userNotes: 'Nepali / South Asian meal context',
           }),
         });
 
@@ -122,13 +127,17 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
         if (!isMounted) return;
 
         if (!response.ok || !data.success) {
-          const isMissingKey =
+          const code = typeof data.code === 'string' ? data.code : null;
+          const isConfigOrBillingIssue =
             response.status === 503 ||
-            data.code === 'API_KEY_MISSING' ||
+            code === 'API_KEY_MISSING' ||
+            code === 'BILLING_REQUIRED' ||
+            code === 'API_KEY_INVALID' ||
+            code === 'API_DISABLED' ||
             String(data.error || '').toLowerCase().includes('gemini_api_key');
 
-          // Auto-fallback to verified local DB demo breakdown when scanning a built-in sample without an API key
-          if (isMissingKey && matchingSample) {
+          // Auto-fallback to verified local DB demo breakdown when scanning a built-in sample
+          if (isConfigOrBillingIssue && matchingSample) {
             const demo = buildSampleDemoBreakdown(matchingSample);
             setTitle(demo.mealTitle);
             if (!initialMealType) {
@@ -139,17 +148,20 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
             setOilAssumptions(demo.oilAndSauceAssumptions);
             setUncertaintyNotes(demo.uncertaintyNotes);
             setDemoFallbackNotice(
-              'Showing verified local database demo breakdown. Add GEMINI_API_KEY in .env.local to enable live Gemini AI vision.'
+              code === 'BILLING_REQUIRED'
+                ? 'Showing verified local database demo breakdown (your Gemini API project requires billing or a free-tier project key for live vision).'
+                : 'Showing verified local database demo breakdown. Configure a working GEMINI_API_KEY in .env.local for live Gemini AI vision.'
             );
             setAnalysisCompleted(true);
             return;
           }
 
-          setIsKeyMissingError(isMissingKey);
+          setErrorCode(code || (response.status === 503 ? 'API_KEY_MISSING' : null));
           throw new Error(data.error || 'Failed to analyze photograph.');
         }
 
         setTitle(data.mealTitle || 'Scanned Meal');
+        setImageStatus(data.image_status || 'food_detected');
         // Preserve user-selected mealType; only apply AI suggestion when none was preselected
         if (
           !initialMealType &&
@@ -198,8 +210,11 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
     setAnalysisCompleted(true);
   };
 
-  // Recalculate totals deterministically using standardized cooking oil constants (4.5g fat / 40.5 kcal per tsp)
-  const baseTotals = calculateMealTotals(candidates);
+  // Recalculate totals deterministically — exclude unresolved items that still require user confirmation
+  const unresolvedItems = candidates.filter(
+    (c) => c.dbMatchStatus === 'unresolved' && c.requiresConfirmation
+  );
+  const baseTotals = calculateMealTotals(candidates, { excludeUnresolved: true });
   const totalBaselineOilTsp =
     Math.round(candidates.reduce((acc, item) => acc + (item.estimatedOilTsp || 0), 0) * 10) / 10;
   const addedOilCalories = Math.round(oilAdjustmentTsp * COOKING_OIL_PER_TSP.calories);
@@ -214,6 +229,21 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
   const groundedCount = candidates.filter(
     (c) => !c.isAmbiguous && (c.isDbGrounded || c.source === 'verified_db' || c.source === 'measured' || c.source === 'label')
   ).length;
+
+  const handleConfirmUnresolvedItem = (id: string) => {
+    setCandidates((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              dbMatchStatus: 'user_verified',
+              requiresConfirmation: false,
+              isAmbiguous: false,
+            }
+          : item
+      )
+    );
+  };
 
   const handleQuantityAdjust = (id: string, delta: number) => {
     setCandidates((prev) =>
@@ -241,21 +271,31 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
   };
 
   const handleAddItemFromCatalog = (food: (typeof COMMON_FOOD_DATABASE)[0]) => {
+    const existingToReplace = replacingItemId
+      ? candidates.find((c) => c.id === replacingItemId)
+      : undefined;
     const newItem = buildFoodItemFromDatabaseEntry(food, {
-      id: `manual_add_${Date.now().toString(36)}`,
-      grams: food.grams,
-      quantity: 1,
+      id: existingToReplace ? existingToReplace.id : `manual_add_${Date.now().toString(36)}`,
+      grams: existingToReplace?.gramsEstimated || food.grams,
+      quantity: existingToReplace
+        ? Math.max(0.25, Math.round(((existingToReplace.gramsEstimated || food.grams) / food.grams) * 4) / 4)
+        : 1,
       unit: 'portion',
       source: 'verified_db',
       confidence: 'medium',
     });
-    setCandidates((prev) => [...prev, newItem]);
+    if (replacingItemId) {
+      setCandidates((prev) => prev.map((c) => (c.id === replacingItemId ? newItem : c)));
+    } else {
+      setCandidates((prev) => [...prev, newItem]);
+    }
+    setReplacingItemId(null);
     setShowAddPicker(false);
     setPickerSearch('');
   };
 
   const handleConfirm = () => {
-    if (candidates.length === 0 || isSubmitting) return;
+    if (candidates.length === 0 || unresolvedItems.length > 0 || isSubmitting) return;
     setIsSubmitting(true);
 
     const finalUncertaintyNotes = [...uncertaintyNotes];
@@ -265,8 +305,11 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
       );
     }
 
+    const idempotencyKey = sessionIdempotencyKeyRef.current;
     const meal: MealEntry = {
-      id: 'meal_photo_' + Date.now().toString(36),
+      id: idempotencyKey,
+      idempotencyKey,
+      imageValidationStatus: imageStatus || 'food_detected',
       userId: 'user_active',
       date: mealDate,
       mealType,
@@ -362,11 +405,17 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
           </div>
         )}
 
-        {/* Friendly Error / Setup Notice State */}
+        {/* Friendly Error / Non-Food / Ambiguous / Unusable / Setup Notice State */}
         {analysisError && !isLoading && (
           <div
             className={`p-5 border-t space-y-3.5 ${
-              isKeyMissingError
+              errorCode === 'NOT_FOOD_IMAGE' ||
+              errorCode === 'AMBIGUOUS_IMAGE' ||
+              errorCode === 'UNUSABLE_IMAGE' ||
+              errorCode === 'API_KEY_MISSING' ||
+              errorCode === 'BILLING_REQUIRED' ||
+              errorCode === 'API_KEY_INVALID' ||
+              errorCode === 'API_DISABLED'
                 ? 'bg-warn-soft border-warn-line'
                 : 'bg-danger-soft border-line'
             }`}
@@ -374,41 +423,105 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
             <div className="flex items-start gap-2.5">
               <AlertTriangle
                 className={`w-4 h-4 shrink-0 mt-0.5 stroke-[2] ${
-                  isKeyMissingError ? 'text-warn-text' : 'text-danger-text'
+                  errorCode === 'NOT_FOOD_IMAGE' ||
+                  errorCode === 'AMBIGUOUS_IMAGE' ||
+                  errorCode === 'UNUSABLE_IMAGE' ||
+                  errorCode === 'API_KEY_MISSING' ||
+                  errorCode === 'BILLING_REQUIRED' ||
+                  errorCode === 'API_KEY_INVALID' ||
+                  errorCode === 'API_DISABLED'
+                    ? 'text-warn-text'
+                    : 'text-danger-text'
                 }`}
               />
               <div className="text-xs leading-relaxed">
                 <strong className="block text-ink font-semibold mb-0.5">
-                  {isKeyMissingError ? 'Live AI Photo Vision Needs an API Key' : 'Scan Unavailable'}
+                  {errorCode === 'NOT_FOOD_IMAGE'
+                    ? 'No Food Detected in This Photo'
+                    : errorCode === 'AMBIGUOUS_IMAGE'
+                    ? 'Meal Needs Clarification'
+                    : errorCode === 'UNUSABLE_IMAGE'
+                    ? 'Photo Is Too Unclear'
+                    : errorCode === 'BILLING_REQUIRED'
+                    ? 'Gemini API Project Requires Billing or Free-Tier Key'
+                    : errorCode === 'API_KEY_INVALID'
+                    ? 'Invalid AI API Key'
+                    : errorCode === 'API_DISABLED'
+                    ? 'AI API Not Enabled on Project'
+                    : errorCode === 'API_KEY_MISSING'
+                    ? 'Live AI Photo Vision Needs an API Key'
+                    : 'Scan Unavailable'}
                 </strong>
                 <p className="text-ink-muted">{analysisError}</p>
-                {isKeyMissingError && (
+                {errorCode === 'BILLING_REQUIRED' && (
+                  <p className="text-[11px] text-ink-muted mt-1.5 bg-card/80 border border-line rounded-lg px-2.5 py-1.5">
+                    Enable billing at{' '}
+                    <a
+                      href="https://aistudio.google.com/billing"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-accent-text font-semibold underline"
+                    >
+                      aistudio.google.com/billing
+                    </a>{' '}
+                    or add a free{' '}
+                    <span className="font-mono text-ink font-semibold">GROQ_API_KEY</span> to{' '}
+                    <span className="font-mono text-ink font-semibold">.env.local</span>.
+                  </p>
+                )}
+                {errorCode === 'API_KEY_MISSING' && (
                   <p className="text-[11px] text-ink-muted mt-1.5 font-mono bg-card/80 border border-line rounded-lg px-2.5 py-1.5">
-                    Add <span className="text-ink font-semibold">GEMINI_API_KEY=your_key</span> to{' '}
+                    Add <span className="text-ink font-semibold">GROQ_API_KEY=your_key</span> (free) to{' '}
                     <span className="text-ink font-semibold">.env.local</span> and restart the server.
                   </p>
                 )}
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              {matchingSample && (
+              {(errorCode === 'NOT_FOOD_IMAGE' ||
+                errorCode === 'AMBIGUOUS_IMAGE' ||
+                errorCode === 'UNUSABLE_IMAGE') && (
                 <button
                   type="button"
-                  onClick={handleLoadSampleDemo}
+                  onClick={onRetake}
                   className="px-4 py-2.5 kio-cta-primary font-semibold text-xs rounded-full min-h-[42px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
-                  Preview Demo Breakdown
+                  {errorCode === 'UNUSABLE_IMAGE'
+                    ? 'Take a Clearer Photo'
+                    : errorCode === 'AMBIGUOUS_IMAGE'
+                    ? 'Retake Clearer Angle'
+                    : 'Choose a Food Photo'}
                 </button>
               )}
+              {matchingSample &&
+                errorCode !== 'NOT_FOOD_IMAGE' &&
+                errorCode !== 'AMBIGUOUS_IMAGE' &&
+                errorCode !== 'UNUSABLE_IMAGE' && (
+                  <button
+                    type="button"
+                    onClick={handleLoadSampleDemo}
+                    className="px-4 py-2.5 kio-cta-primary font-semibold text-xs rounded-full min-h-[42px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    Preview Demo Breakdown
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={() => {
                   setTitle('Photo Meal');
+                  setImageStatus('food_detected');
                   setAnalysisError(null);
                   setAnalysisCompleted(true);
+                  setReplacingItemId(null);
                   setShowAddPicker(true);
                 }}
-                className="px-4 py-2.5 kio-cta-primary font-semibold text-xs rounded-full min-h-[42px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className={`px-4 py-2.5 font-semibold text-xs rounded-full min-h-[42px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  errorCode === 'NOT_FOOD_IMAGE' ||
+                  errorCode === 'AMBIGUOUS_IMAGE' ||
+                  errorCode === 'UNUSABLE_IMAGE'
+                    ? 'bg-card border border-line text-ink hover:bg-subtle transition'
+                    : 'kio-cta-primary'
+                }`}
               >
                 Pick Foods from Verified DB
               </button>
@@ -538,107 +651,156 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
           </div>
 
           <div className="divide-y divide-line">
-            {candidates.map((item) => (
-              <div key={item.id} className="py-3 first:pt-1 last:pb-1 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs sm:text-sm font-semibold text-ink truncate">
-                        {item.name}
+            {candidates.map((item) => {
+              const isUnresolved = item.dbMatchStatus === 'unresolved' && item.requiresConfirmation;
+              return (
+                <div key={item.id} className="py-3 first:pt-1 last:pb-1 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs sm:text-sm font-semibold text-ink truncate">
+                          {item.name}
+                        </span>
+                        <NutritionConfidenceBadge item={item} compact />
+                        {isUnresolved && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-warn-soft text-warn-text border border-warn-line">
+                            Unmatched · Confirm or Replace
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-ink-muted block mt-0.5">
+                        {item.portionDescription} (~{item.gramsEstimated || 100}g{' '}
+                        {item.portionBasis === 'user_weighed' ? 'weighed' : 'image-estimated'})
+                        {item.estimatedOilTsp !== undefined && item.estimatedOilTsp > 0
+                          ? ` · ~${item.estimatedOilTsp} tsp oil`
+                          : ''}
                       </span>
-                      <NutritionConfidenceBadge item={item} compact />
                     </div>
-                    <span className="text-[11px] text-ink-muted block mt-0.5">
-                      {item.portionDescription} (~{item.gramsEstimated || 100}g)
-                      {item.estimatedOilTsp !== undefined && item.estimatedOilTsp > 0
-                        ? ` · ~${item.estimatedOilTsp} tsp oil`
-                        : ''}
-                    </span>
-                  </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-xs font-semibold text-ink tabular-nums">
-                      ~{item.calories} kcal
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveCandidate(item.id)}
-                      className="p-1.5 text-ink-muted hover:text-danger-text rounded-lg hover:bg-subtle transition cursor-pointer"
-                      aria-label={`Remove ${item.name}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5 stroke-[1.75]" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Serving & Weight Adjuster */}
-                <div className="flex items-center justify-between text-xs bg-subtle px-2.5 py-1.5 rounded-xl">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-ink-muted">Portion:</span>
-                    <div className="flex items-center bg-card border border-line rounded-lg overflow-hidden">
-                      <button
-                        type="button"
-                        onClick={() => handleQuantityAdjust(item.id, -0.25)}
-                        className="px-2.5 py-1 text-ink hover:bg-subtle font-semibold cursor-pointer"
-                        aria-label={`Decrease ${item.name} serving`}
-                      >
-                        −
-                      </button>
-                      <span className="px-2 text-xs font-semibold text-ink tabular-nums">
-                        {item.quantity}x
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-xs font-semibold text-ink tabular-nums">
+                        {isUnresolved ? `~${item.calories} kcal (unconfirmed)` : `~${item.calories} kcal`}
                       </span>
                       <button
                         type="button"
-                        onClick={() => handleQuantityAdjust(item.id, 0.25)}
-                        className="px-2.5 py-1 text-ink hover:bg-subtle font-semibold cursor-pointer"
-                        aria-label={`Increase ${item.name} serving`}
+                        onClick={() => handleRemoveCandidate(item.id)}
+                        className="p-1.5 text-ink-muted hover:text-danger-text rounded-lg hover:bg-subtle transition cursor-pointer"
+                        aria-label={`Remove ${item.name}`}
                       >
-                        +
+                        <Trash2 className="w-3.5 h-3.5 stroke-[1.75]" />
                       </button>
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingItemId(item.id);
-                      setEditGramsVal(String(item.gramsEstimated || 100));
-                    }}
-                    className="flex items-center gap-1 text-[11px] font-semibold text-accent-text hover:underline cursor-pointer"
-                  >
-                    <Scale className="w-3 h-3 stroke-[1.75]" />
-                    <span>Weigh (g)</span>
-                  </button>
-                </div>
+                  {/* Unresolved Item Resolution Bar */}
+                  {isUnresolved && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-warn-soft border border-warn-line text-[11px] text-warn-text">
+                      <span>Not matched to verified food tables — excluded from totals until resolved.</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplacingItemId(item.id);
+                            setPickerSearch(item.name.split(' ')[0] || '');
+                            setShowAddPicker(true);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-accent text-white font-semibold cursor-pointer hover:bg-accent-hover transition"
+                        >
+                          Match in DB
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmUnresolvedItem(item.id)}
+                          className="px-2.5 py-1 rounded-lg bg-card border border-line text-ink font-semibold cursor-pointer hover:bg-subtle transition"
+                        >
+                          Keep Estimate
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-                {editingItemId === item.id && (
-                  <div className="flex items-center gap-2 p-2 bg-accent-soft rounded-xl border border-line animate-fade-in">
-                    <input
-                      type="number"
-                      placeholder="150"
-                      value={editGramsVal}
-                      onChange={(e) => setEditGramsVal(e.target.value)}
-                      className="w-24 bg-card border border-line rounded-lg px-2.5 py-1 text-xs text-ink tabular-nums focus:outline-none focus:border-accent"
-                    />
-                    <span className="text-xs text-ink">g</span>
-                    <button
-                      type="button"
-                      onClick={() => handleApplyGramsEdit(item.id)}
-                      className="px-3 py-1 bg-accent hover:bg-accent-hover text-white rounded-lg text-xs font-semibold cursor-pointer"
-                    >
-                      Apply
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingItemId(null)}
-                      className="text-xs text-ink-muted hover:text-ink cursor-pointer"
-                    >
-                      Cancel
-                    </button>
+                  {/* Serving, Replace & Weight Adjuster */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-subtle px-2.5 py-1.5 rounded-xl">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-ink-muted">Portion:</span>
+                      <div className="flex items-center bg-card border border-line rounded-lg overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => handleQuantityAdjust(item.id, -0.25)}
+                          className="px-2.5 py-1 text-ink hover:bg-subtle font-semibold cursor-pointer"
+                          aria-label={`Decrease ${item.name} serving`}
+                        >
+                          −
+                        </button>
+                        <span className="px-2 text-xs font-semibold text-ink tabular-nums">
+                          {item.quantity}x
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleQuantityAdjust(item.id, 0.25)}
+                          className="px-2.5 py-1 text-ink hover:bg-subtle font-semibold cursor-pointer"
+                          aria-label={`Increase ${item.name} serving`}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReplacingItemId(item.id);
+                          setPickerSearch('');
+                          setShowAddPicker(true);
+                        }}
+                        className="text-[11px] font-semibold text-ink-muted hover:text-ink cursor-pointer"
+                      >
+                        Replace
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingItemId(item.id);
+                          setEditGramsVal(String(item.gramsEstimated || 100));
+                        }}
+                        className="flex items-center gap-1 text-[11px] font-semibold text-accent-text hover:underline cursor-pointer"
+                      >
+                        <Scale className="w-3 h-3 stroke-[1.75]" />
+                        <span>Weigh (g)</span>
+                      </button>
+                    </div>
                   </div>
-                )}
-              </div>
-            ))}
+
+                  {editingItemId === item.id && (
+                    <div className="flex items-center gap-2 p-2 bg-accent-soft rounded-xl border border-line animate-fade-in">
+                      <input
+                        type="number"
+                        placeholder="150"
+                        value={editGramsVal}
+                        onChange={(e) => setEditGramsVal(e.target.value)}
+                        className="w-24 bg-card border border-line rounded-lg px-2.5 py-1 text-xs text-ink tabular-nums focus:outline-none focus:border-accent"
+                      />
+                      <span className="text-xs text-ink">g</span>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyGramsEdit(item.id)}
+                        className="px-3 py-1 bg-accent hover:bg-accent-hover text-white rounded-lg text-xs font-semibold cursor-pointer"
+                      >
+                        Apply
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingItemId(null)}
+                        className="text-xs text-ink-muted hover:text-ink cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           {/* Cooking Oil / Ghee Calibration */}
@@ -683,12 +845,12 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
         </div>
       )}
 
-      {/* Uncertainty Notes */}
+      {/* Uncertainty Notes (Semantic Theme Tokens) */}
       {analysisCompleted && !isLoading && uncertaintyNotes.length > 0 && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 mb-4 flex items-start gap-2.5 text-xs text-amber-900">
-          <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+        <div className="bg-warn-soft border border-warn-line rounded-2xl p-3.5 mb-4 flex items-start gap-2.5 text-xs text-warn-text">
+          <Info className="w-4 h-4 text-warn-text shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <span className="font-semibold block">Estimate Notes</span>
+            <span className="font-semibold block text-ink">Estimate Notes</span>
             {uncertaintyNotes.map((note, idx) => (
               <p key={idx} className="text-[11px] leading-snug">
                 • {note}
@@ -740,45 +902,64 @@ export const PhotoAnalysisReviewScreen: React.FC<PhotoAnalysisReviewScreenProps>
         </div>
       )}
 
-      {/* Primary Action */}
+      {/* Primary Action (requires explicit confirmation & zero unresolved unmatched items) */}
       {analysisCompleted && !isLoading && (
-        <button
-          type="button"
-          onClick={handleConfirm}
-          disabled={candidates.length === 0 || isSubmitting}
-          className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl bg-accent hover:bg-accent-hover disabled:opacity-60 text-white font-semibold text-sm active:scale-[0.99] transition shadow-xs min-h-[48px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          {isSubmitting ? (
-            <>
-              <RefreshCw className="w-4 h-4 animate-spin" />
-              <span>Saving Meal...</span>
-            </>
-          ) : (
-            <>
-              <Check className="w-4 h-4 stroke-[2.25]" />
-              <span>Log Meal to Diary</span>
-            </>
+        <div className="space-y-2">
+          {unresolvedItems.length > 0 && (
+            <p className="text-xs text-center text-warn-text bg-warn-soft border border-warn-line rounded-xl px-3 py-2 font-medium">
+              Resolve {unresolvedItems.length} unmatched item{unresolvedItems.length > 1 ? 's' : ''} above (Match in DB, Keep Estimate, or Remove) before saving.
+            </p>
           )}
-        </button>
+          <button
+            type="button"
+            onClick={handleConfirm}
+            disabled={candidates.length === 0 || unresolvedItems.length > 0 || isSubmitting}
+            className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-full kio-cta-primary disabled:opacity-50 disabled:cursor-not-allowed font-semibold text-sm min-h-[48px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            {isSubmitting ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                <span>Saving Meal...</span>
+              </>
+            ) : (
+              <>
+                <Check className="w-4 h-4 stroke-[2.25]" />
+                <span>
+                  {unresolvedItems.length > 0
+                    ? `Confirm ${unresolvedItems.length} Unmatched Item${unresolvedItems.length > 1 ? 's' : ''} First`
+                    : 'Confirm & Log Meal to Diary'}
+                </span>
+              </>
+            )}
+          </button>
+        </div>
       )}
 
-      {/* Missing Dish Catalog Picker */}
+      {/* Missing / Replacement Dish Catalog Picker */}
       {showAddPicker && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Add dish from verified database"
+          aria-label={replacingItemId ? 'Replace dish from verified database' : 'Add dish from verified database'}
           onClick={(e) => {
-            if (e.target === e.currentTarget) setShowAddPicker(false);
+            if (e.target === e.currentTarget) {
+              setShowAddPicker(false);
+              setReplacingItemId(null);
+            }
           }}
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4 animate-fade-in"
         >
           <div className="w-full sm:max-w-sm bg-card rounded-t-3xl sm:rounded-2xl border border-line p-4 shadow-xl space-y-3 max-h-[82vh] flex flex-col">
             <div className="flex items-center justify-between pb-2 border-b border-line">
-              <span className="text-sm font-semibold text-ink">Add Dish</span>
+              <span className="text-sm font-semibold text-ink">
+                {replacingItemId ? 'Replace with Verified Food' : 'Add Dish'}
+              </span>
               <button
                 type="button"
-                onClick={() => setShowAddPicker(false)}
+                onClick={() => {
+                  setShowAddPicker(false);
+                  setReplacingItemId(null);
+                }}
                 className="w-8 h-8 rounded-full bg-subtle flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
                 aria-label="Close dish picker"
               >

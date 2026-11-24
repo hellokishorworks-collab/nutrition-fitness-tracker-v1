@@ -402,7 +402,7 @@ const RAW_FOOD_SPECS: RawFoodSpec[] = [
   },
   {
     id: 'db_roti',
-    keywords: ['roti', 'chapati', 'phulka', 'flatbread', 'rotis', 'chapatis'],
+    keywords: ['roti', 'chapati', 'phulka', 'flatbread', 'rotis', 'chapatis', 'whole wheat roti', 'wheat roti', 'plain roti'],
     name: 'Whole Wheat Roti / Chapati',
     nepaliName: 'रोटी',
     defaultPortion: '1 piece (40g)',
@@ -527,7 +527,7 @@ const RAW_FOOD_SPECS: RawFoodSpec[] = [
   },
   {
     id: 'db_oats',
-    keywords: ['oats', 'oatmeal', 'porridge'],
+    keywords: ['oats', 'oatmeal', 'porridge', 'cooked oats', 'rolled oats', 'oatmeal bowl'],
     name: 'Cooked Oatmeal (with milk)',
     nepaliName: 'ओट्स',
     defaultPortion: '1 bowl (180g)',
@@ -1262,7 +1262,7 @@ const RAW_FOOD_SPECS: RawFoodSpec[] = [
   },
   {
     id: 'db_milk',
-    keywords: ['milk', 'dudh', 'glass of milk', 'cow milk', 'buffalo milk', 'boiled milk'],
+    keywords: ['milk', 'dudh', 'glass of milk', 'cow milk', 'buffalo milk', 'boiled milk', 'whole milk', 'fresh milk', 'plain milk', 'warm milk'],
     name: 'Fresh Boiled Milk (Dudh)',
     nepaliName: 'दूध',
     defaultPortion: '1 glass (200ml)',

@@ -49,8 +49,12 @@ export function formatGrams(val?: number): string {
 /**
  * Calculates sum of food items inside a meal with rigorous micronutrient aggregation.
  * Preserves undefined when no item supplies a given micronutrient (unknown !== 0).
+ * Optionally excludes unresolved items that still require user confirmation.
  */
-export function calculateMealTotals(items: FoodItem[]): {
+export function calculateMealTotals(
+  items: FoodItem[],
+  options?: { excludeUnresolved?: boolean }
+): {
   calories: number;
   protein: number;
   carbs: number;
@@ -67,6 +71,9 @@ export function calculateMealTotals(items: FoodItem[]): {
   const sums: Partial<Record<keyof Micronutrients, number>> = {};
 
   for (const item of items) {
+    if (options?.excludeUnresolved && item.dbMatchStatus === 'unresolved' && item.requiresConfirmation) {
+      continue;
+    }
     calories += item.calories || 0;
     protein += item.protein || 0;
     carbs += item.carbs || 0;
@@ -185,6 +192,18 @@ export function buildFoodItemFromDatabaseEntry(
     confidence: options.confidence ?? 'medium',
     source: options.source ?? 'verified_db',
     isDbGrounded: true,
+    dbMatchStatus: 'matched',
+    foodIdentificationConfidence: options.source === 'ai_photo' ? (options.confidence ?? 'medium') : 'high',
+    portionConfidence: options.source === 'measured' ? 'high' : options.source === 'ai_photo' ? 'estimated' : 'medium',
+    portionBasis:
+      options.source === 'measured'
+        ? 'user_weighed'
+        : options.source === 'label'
+        ? 'label_serving'
+        : options.source === 'ai_photo'
+        ? 'image_estimated'
+        : 'household_unit',
+    requiresConfirmation: options.source === 'ai_photo' && options.confidence === 'estimated',
     matchedDatabaseId: entry.id,
     referenceSource: entry.referenceSource,
     estimatedOilTsp,
@@ -254,6 +273,10 @@ export function scaleFoodItemByGrams(item: FoodItem, newGrams: number): FoodItem
         : undefined,
     source: 'measured',
     confidence: 'high',
+    portionConfidence: 'high',
+    portionBasis: 'user_weighed',
+    dbMatchStatus: item.isDbGrounded ? 'matched' : 'user_verified',
+    requiresConfirmation: false,
     isAmbiguous: false,
   };
 }
@@ -356,15 +379,23 @@ export function validateAndGroundAiItem(
       grams: safeGrams,
       quantity: rawItem.quantity > 0 ? rawItem.quantity : 1,
       unit: rawItem.unit || 'portion',
-      portionDescription: rawItem.portionDescription || `${safeGrams}g estimated`,
+      portionDescription:
+        rawItem.portionDescription ||
+        (rawItem.source === 'ai_photo' ? `~${safeGrams}g estimated from image` : `${safeGrams}g estimated`),
       source: rawItem.source,
-      confidence: rawItem.confidence === 'high' ? 'high' : 'medium',
+      // Single-photo visual estimates never claim 'high' weighed certainty before user review
+      confidence: rawItem.source === 'ai_photo' ? (rawItem.confidence === 'estimated' ? 'estimated' : 'medium') : rawItem.confidence === 'high' ? 'high' : 'medium',
       oilDeltaTsp,
       extraNotes: rawItem.preparationAssumption,
     });
 
     // Preserve user-facing recognized title while grounding calculations deterministically
     grounded.name = rawItem.name;
+    grounded.dbMatchStatus = 'matched';
+    grounded.foodIdentificationConfidence = rawItem.confidence === 'estimated' ? 'estimated' : 'medium';
+    grounded.portionConfidence = rawItem.source === 'ai_photo' ? 'estimated' : 'medium';
+    grounded.portionBasis = rawItem.source === 'ai_photo' ? 'image_estimated' : 'household_unit';
+    grounded.requiresConfirmation = rawItem.confidence === 'estimated';
     if (rawItem.likelyIngredients && rawItem.likelyIngredients.length > 0) {
       grounded.likelyIngredients = rawItem.likelyIngredients;
     }
@@ -377,7 +408,8 @@ export function validateAndGroundAiItem(
     return { item: grounded, validationNotes };
   }
 
-  // 2. Physical & Biochemical Validation for non-catalog AI items
+  // 2. Unmatched AI Item: reconcile physical/Atwater bounds, strip unverified AI micronutrients,
+  // and flag as unresolved so the user must replace from verified DB or explicitly confirm before saving.
   let protein = Math.max(0, Math.round(rawItem.protein * 10) / 10);
   let carbs = Math.max(0, Math.round(rawItem.carbs * 10) / 10);
   let fat = Math.max(0, Math.round(rawItem.fat * 10) / 10);
@@ -424,6 +456,10 @@ export function validateAndGroundAiItem(
     calories = maxPhysicalKcal;
   }
 
+  validationNotes.push(
+    `${rawItem.name}: not found in verified food database — please replace with a verified food or confirm before saving.`
+  );
+
   const item: FoodItem = {
     id: rawItem.id,
     name: rawItem.name,
@@ -436,10 +472,17 @@ export function validateAndGroundAiItem(
     carbs,
     fat,
     fiber,
-    micronutrients: rawItem.micronutrients,
-    confidence: validationNotes.length > 0 ? 'estimated' : rawItem.confidence,
+    // Never pass unverified AI-fabricated micronutrients as real nutrient measurements
+    micronutrients: undefined,
+    confidence: 'estimated',
     source: rawItem.source,
     isDbGrounded: false,
+    isAmbiguous: true,
+    dbMatchStatus: 'unresolved',
+    foodIdentificationConfidence: 'estimated',
+    portionConfidence: 'estimated',
+    portionBasis: rawItem.source === 'ai_photo' ? 'image_estimated' : 'household_unit',
+    requiresConfirmation: true,
     estimatedOilTsp:
       typeof rawItem.estimatedOilTsp === 'number' && Number.isFinite(rawItem.estimatedOilTsp)
         ? Math.max(0, Math.round(rawItem.estimatedOilTsp * 10) / 10)
